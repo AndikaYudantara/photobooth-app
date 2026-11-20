@@ -3,8 +3,15 @@ import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("camera", {
 	getState: () => ipcRenderer.invoke("camera:state"),
-	command: (action: "connect" | "disconnect" | "capture" | "download" | "focus" | "focus-release") =>
-		ipcRenderer.invoke("camera:command", action),
+	command: (
+		action:
+			| "connect"
+			| "disconnect"
+			| "capture"
+			| "download"
+			| "focus"
+			| "focus-release",
+	) => ipcRenderer.invoke("camera:command", action),
 	setSetting: (kind: "iso" | "shutter", value: number | "faster" | "slower") =>
 		ipcRenderer.invoke("camera:setting", kind, value),
 	restart: () => ipcRenderer.invoke("camera:restart"),

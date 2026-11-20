@@ -103,7 +103,9 @@ async function subscribe() {
 			if (event.type === "status" && typeof event.connected === "boolean") {
 				update({
 					connected: event.connected,
-					...(!event.connected ? { settings: null, focus: "released" as const } : {}),
+					...(!event.connected
+						? { settings: null, focus: "released" as const }
+						: {}),
 					message: event.connected ? "Camera connected" : "Camera disconnected",
 				});
 			} else if (event.type === "properties" && state.connected) {
@@ -244,14 +246,18 @@ async function command(endpoint: string) {
 			endpoint === "/capture" || endpoint === "/download"
 				? await createCaptureNamer(captureDir(), new Date())
 				: undefined;
-		shutterRequestStarted = ["/focus", "/focus/release", "/capture"].includes(endpoint);
+		shutterRequestStarted = ["/focus", "/focus/release", "/capture"].includes(
+			endpoint,
+		);
 		const result = await request(endpoint, "POST", 45000);
 		if (endpoint === "/focus") {
-			if (result.focused !== true || result.halfPressed !== true) throw new Error("Focus hold could not be confirmed.");
+			if (result.focused !== true || result.halfPressed !== true)
+				throw new Error("Focus hold could not be confirmed.");
 			update({ focus: "held", message: "Focus locked. Half shutter held." });
 		}
 		if (endpoint === "/focus/release") {
-			if (result.halfPressed !== false) throw new Error("Focus release could not be confirmed.");
+			if (result.halfPressed !== false)
+				throw new Error("Focus release could not be confirmed.");
 			update({ focus: "released", message: "Focus released" });
 		}
 		if (endpoint === "/capture") update({ focus: "released" });
@@ -412,9 +418,20 @@ else {
 			directory: captureDir(),
 		}));
 		ipcMain.handle("camera:command", (_event, action: string) => {
-			if (!["connect", "disconnect", "capture", "download", "focus", "focus-release"].includes(action))
+			if (
+				![
+					"connect",
+					"disconnect",
+					"capture",
+					"download",
+					"focus",
+					"focus-release",
+				].includes(action)
+			)
 				throw new Error("Unknown camera operation.");
-			return command(action === "focus-release" ? "/focus/release" : `/${action}`);
+			return command(
+				action === "focus-release" ? "/focus/release" : `/${action}`,
+			);
 		});
 		ipcMain.handle("camera:setting", (_event, kind: unknown, value: unknown) =>
 			setCameraSetting(kind, value),

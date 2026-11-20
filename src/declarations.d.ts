@@ -24,7 +24,13 @@ interface Window {
 	camera: {
 		getState(): Promise<CameraState>;
 		command(
-			action: "connect" | "disconnect" | "capture" | "download" | "focus" | "focus-release",
+			action:
+				| "connect"
+				| "disconnect"
+				| "capture"
+				| "download"
+				| "focus"
+				| "focus-release",
 		): Promise<CameraState>;
 		restart(): Promise<void>;
 		setSetting(

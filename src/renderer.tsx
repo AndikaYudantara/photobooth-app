@@ -45,7 +45,13 @@ function App() {
 	}, []);
 
 	async function run(
-		action: "connect" | "disconnect" | "capture" | "download" | "focus" | "focus-release",
+		action:
+			| "connect"
+			| "disconnect"
+			| "capture"
+			| "download"
+			| "focus"
+			| "focus-release",
 	) {
 		setBusy(action);
 		try {
@@ -213,11 +219,29 @@ function App() {
 								<button
 									className={`focus-button ${camera.focus !== "released" ? "active" : ""}`}
 									disabled={!ready || !camera.connected || !!busy}
-									aria-pressed={camera.focus === "unknown" ? "mixed" : camera.focus === "held"}
-									title={camera.focus === "released" ? "Press and hold the half shutter to focus" : "Release the half shutter"}
-									onClick={() => void run(camera.focus === "released" ? "focus" : "focus-release")}>
+									aria-pressed={
+										camera.focus === "unknown"
+											? "mixed"
+											: camera.focus === "held"
+									}
+									title={
+										camera.focus === "released"
+											? "Press and hold the half shutter to focus"
+											: "Release the half shutter"
+									}
+									onClick={() =>
+										void run(
+											camera.focus === "released" ? "focus" : "focus-release",
+										)
+									}>
 									<Focus size={17} />
-									{busy === "focus" ? "Focusing..." : busy === "focus-release" ? "Releasing..." : camera.focus === "released" ? "Focus" : "Release focus"}
+									{busy === "focus"
+										? "Focusing..."
+										: busy === "focus-release"
+											? "Releasing..."
+											: camera.focus === "released"
+												? "Focus"
+												: "Release focus"}
 								</button>
 								<button
 									className="capture-button"
