@@ -1,4 +1,12 @@
-import { app, BrowserWindow, ipcMain, shell } from "electron";
+import {
+	app,
+	BrowserWindow,
+	ipcMain,
+	nativeImage,
+	screen,
+	shell,
+	type BrowserWindowConstructorOptions,
+} from "electron";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createServer } from "node:net";
 import { promises as fs } from "node:fs";
@@ -6,13 +14,17 @@ import path from "node:path";
 import { promisify } from "node:util";
 import WebSocket from "ws";
 import started from "electron-squirrel-startup";
-import { downloadPendingImages } from "./pending-images.mjs";
-import { createCaptureNamer } from "./capture-names.mjs";
+import { downloadPendingImages, pendingImageCount } from "./pending-images.mjs";
+import { captureWithRetry } from "./capture-retry.mjs";
+import { createCaptureNamer, timestampName } from "./capture-names.mjs";
+import { findFilter, findLayout } from "./print-options.mjs";
+import { createSessionDirectory } from "./session-folder.mjs";
 import { parseCameraSettings } from "./camera-settings.mjs";
 
 const execFileAsync = promisify(execFile);
 const captureDir = () => path.join(app.getPath("pictures"), "Photobooth");
 let window: BrowserWindow | undefined;
+let guestWindow: BrowserWindow | undefined;
 let child: ChildProcess | undefined;
 let socket: WebSocket | undefined;
 let port = 0;
@@ -27,12 +39,164 @@ let state = {
 	preview: "",
 	settings: null as CameraSettings | null,
 	focus: "released" as CameraState["focus"],
+	sessionName: "",
+	directory: "",
+	timerSeconds: 0,
+	countdown: 0,
+	layoutId: "landscape-1",
+	filterId: "none",
+	shot: 0,
+	shots: 0,
+	finalPreview: "",
 };
+type Sequence = { cancelled: boolean; wake?: () => void };
+let sequence: Sequence | undefined;
+let lastJpeg = "";
+let pendingFinal: Buffer | undefined;
+const composeRequests = new Map<
+	number,
+	{ resolve: (data: Buffer) => void; reject: (error: Error) => void }
+>();
+let composeId = 0;
+let customCount = 1;
+
+function composeInRenderer(payload: {
+	layoutId: string;
+	filterId: string;
+	images: Buffer[];
+}) {
+	return new Promise<Buffer>((resolve, reject) => {
+		if (!window || window.isDestroyed())
+			return reject(new Error("Main window is not available."));
+		const id = ++composeId;
+		const timeout = setTimeout(() => {
+			composeRequests.delete(id);
+			reject(new Error("Final image processing timed out."));
+		}, 60000);
+		composeRequests.set(id, {
+			resolve: (data) => {
+				clearTimeout(timeout);
+				resolve(data);
+			},
+			reject: (error) => {
+				clearTimeout(timeout);
+				reject(error);
+			},
+		});
+		window.webContents.send("compose:request", id, payload);
+	});
+}
+
+async function runSequence() {
+	if (sequence) {
+		sequence.cancelled = true;
+		sequence.wake?.();
+		update({
+			message: "Cancelling after the current camera operation finishes...",
+		});
+		return state;
+	}
+	if (busy) throw new Error("A camera operation is already in progress.");
+	if (state.service !== "ready" || !state.connected)
+		throw new Error("Camera is not connected.");
+	const layout = state.layoutId.startsWith("custom:")
+		? { id: state.layoutId, count: customCount }
+		: findLayout(state.layoutId);
+	const filter = findFilter(state.filterId);
+	if (!layout || !filter) throw new Error("Unknown layout or filter.");
+	const current: Sequence = { cancelled: false };
+	sequence = current;
+	pendingFinal = undefined;
+	const files: string[] = [];
+	update({ finalPreview: "", shot: 1, shots: layout.count });
+	try {
+		for (let index = 0; index < layout.count && !current.cancelled; index++) {
+			update({ shot: index + 1 });
+			for (let left = state.timerSeconds; left > 0 && !current.cancelled; left--) {
+				update({ countdown: left });
+				await new Promise<void>((resolve) => {
+					const timer = setTimeout(resolve, 1000);
+					current.wake = () => {
+						clearTimeout(timer);
+						resolve();
+					};
+				});
+				current.wake = undefined;
+			}
+			update({ countdown: 0 });
+			if (current.cancelled) break;
+			lastJpeg = "";
+			const captured = await captureWithRetry({
+				capture: () => command("/capture"),
+				recover: async () => {
+					const pending = pendingImageCount(await request("/properties"));
+					if (!pending) return false;
+					update({
+						message: "Recovering a pending image from the last attempt...",
+					});
+					await command("/download");
+					return true;
+				},
+				cancelled: () => current.cancelled,
+				retrying: () =>
+					update({
+						message: "No photo received. Retrying the shutter; press Cancel to stop.",
+					}),
+				wait: async () => {
+					if (current.cancelled) return;
+					await new Promise<void>((resolve) => {
+						const timer = setTimeout(resolve, 1000);
+						current.wake = () => {
+							clearTimeout(timer);
+							resolve();
+						};
+					});
+					current.wake = undefined;
+				},
+			});
+			if (!captured || current.cancelled) break;
+			if (!lastJpeg)
+				throw new Error(
+					"No JPEG was saved for this shot. Set the camera to RAW+JPEG or JPEG.",
+				);
+			files.push(lastJpeg);
+		}
+		if (current.cancelled) {
+			update({ message: "Sequence cancelled" });
+			return state;
+		}
+		update({ message: "Creating final image..." });
+		const images = files.map((file) =>
+			nativeImage
+				.createFromPath(file)
+				.resize({ width: 2400, quality: "good" })
+				.toJPEG(92),
+		);
+		const data = await composeInRenderer({
+			layoutId: layout.id,
+			filterId: filter.id,
+			images,
+		});
+		pendingFinal = data;
+		update({
+			finalPreview: `data:image/jpeg;base64,${data.toString("base64")}`,
+			message: "Final image ready. Choose Save or Retake.",
+		});
+		return state;
+	} catch (error) {
+		update({ message: error instanceof Error ? error.message : String(error) });
+		throw error;
+	} finally {
+		sequence = undefined;
+		update({ countdown: 0, shot: 0, shots: 0 });
+	}
+}
 
 function update(patch: Partial<typeof state>) {
 	state = { ...state, ...patch };
-	if (window && !window.isDestroyed())
-		window.webContents.send("camera:state", state);
+	for (const target of [window, guestWindow])
+		if (target && !target.isDestroyed())
+			target.webContents.send("camera:state", state);
 }
 
 async function listenerOwned() {
@@ -51,6 +215,12 @@ async function listenerOwned() {
 	});
 }
 
+class CameraServiceError extends Error {
+	constructor(message: string, readonly hresult?: string) {
+		super(message);
+	}
+}
+
 async function request(endpoint: string, method = "GET", timeout = 10000) {
 	if (!(await listenerOwned()))
 		throw new Error("Camera service ownership could not be verified.");
@@ -61,8 +231,11 @@ async function request(endpoint: string, method = "GET", timeout = 10000) {
 	});
 	const result = (await response.json()) as Record<string, unknown>;
 	if (!response.ok)
-		throw new Error(
+		throw new CameraServiceError(
 			`${result.error || "Camera request failed"}${result.hresult ? ` (${result.hresult})` : ""}`,
+			typeof result.hresult === "string"
+				? result.hresult.toUpperCase().replace("0X", "0x")
+				: undefined,
 		);
 	return result;
 }
@@ -244,7 +417,10 @@ async function command(endpoint: string) {
 	try {
 		const nameCapture =
 			endpoint === "/capture" || endpoint === "/download"
-				? await createCaptureNamer(captureDir(), new Date())
+				? await createCaptureNamer(
+						state.directory || captureDir(),
+						new Date(),
+					)
 				: undefined;
 		shutterRequestStarted = ["/focus", "/focus/release", "/capture"].includes(
 			endpoint,
@@ -292,6 +468,7 @@ async function command(endpoint: string) {
 					);
 				}
 				const jpeg = /\.jpe?g$/i.test(file);
+				if (jpeg) lastJpeg = file;
 				if (jpeg) {
 					const preview = `data:image/jpeg;base64,${(await fs.readFile(file)).toString("base64")}`;
 					update({ lastFile: path.basename(file), preview });
@@ -316,17 +493,80 @@ async function command(endpoint: string) {
 		}
 		return state;
 	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
+		let message = error instanceof Error ? error.message : String(error);
+		if (
+			endpoint === "/capture" &&
+			error instanceof CameraServiceError &&
+			error.hresult === "0x800700AA"
+		)
+			message += " The camera may have a pending image; use Download pending image before retrying.";
 		if (shutterRequestStarted && state.connected) {
 			const warning = `${message} Focus release is unconfirmed; use Release focus.`;
 			update({ focus: "unknown", message: warning });
-			throw new Error(warning);
+			throw error instanceof CameraServiceError
+				? new CameraServiceError(warning, error.hresult)
+				: new Error(warning);
 		}
 		update({ message });
 		throw error;
 	} finally {
 		busy = false;
 	}
+}
+
+async function saveFinal() {
+	if (!pendingFinal)
+		throw new Error("No final image is waiting to be saved.");
+	const data = pendingFinal;
+	pendingFinal = undefined;
+	const finalDir = path.join(state.directory || captureDir(), "final");
+	await fs.mkdir(finalDir, { recursive: true });
+	const name = `final_${timestampName(new Date())}.jpg`;
+	await fs.writeFile(path.join(finalDir, name), data);
+	const relativeName = path.join("final", name);
+	update({
+		finalPreview: "",
+		lastFile: relativeName,
+		preview: `data:image/jpeg;base64,${data.toString("base64")}`,
+		message: `Final image saved: ${relativeName}`,
+	});
+	return state;
+}
+
+async function retakeFinal() {
+	pendingFinal = undefined;
+	update({ finalPreview: "", message: "Retaking photo..." });
+	return runSequence();
+}
+
+async function startSession(name: unknown) {
+	if (busy || sequence || pendingFinal)
+		throw new Error("A camera operation is already in progress.");
+	if (typeof name !== "string") throw new Error("Enter a session name.");
+	const directory = await createSessionDirectory(
+		captureDir(),
+		name,
+		new Date(),
+	);
+	update({
+		sessionName: name.trim(),
+		directory,
+		lastFile: "",
+		preview: "",
+		message: `Session started: ${path.basename(directory)}`,
+	});
+}
+
+function endSession() {
+	if (busy || sequence || pendingFinal)
+		throw new Error("A camera operation is already in progress.");
+	update({
+		sessionName: "",
+		directory: "",
+		lastFile: "",
+		preview: "",
+		message: "Session ended",
+	});
 }
 
 async function setCameraSetting(kind: unknown, value: unknown) {
@@ -351,11 +591,23 @@ async function setCameraSetting(kind: unknown, value: unknown) {
 	} else throw new Error("Unsupported camera setting.");
 	busy = true;
 	try {
-		await request(endpoint, "POST", 250000);
+		await request(endpoint, "POST", 60000);
 		update({ message: "Camera setting updated" });
 	} catch (error) {
-		update({ message: error instanceof Error ? error.message : String(error) });
-		throw error;
+		const timedOut =
+			error instanceof Error &&
+			(error.name === "TimeoutError" || error.name === "AbortError");
+		const failure = timedOut
+			? new Error(
+					kind === "iso"
+						? `ISO ${value === 0xffffff ? "Auto" : value} could not be set; the camera does not accept it in its current mode.`
+						: "The camera did not respond to the setting change.",
+				)
+			: error;
+		update({
+			message: failure instanceof Error ? failure.message : String(failure),
+		});
+		throw failure;
 	} finally {
 		try {
 			if (state.connected)
@@ -388,6 +640,61 @@ async function shutdown() {
 	if (process.exitCode === null) process.kill();
 }
 
+function loadRenderer(target: BrowserWindow, hash?: string) {
+	if (MAIN_WINDOW_VITE_DEV_SERVER_URL)
+		void target.loadURL(
+			MAIN_WINDOW_VITE_DEV_SERVER_URL + (hash ? `#${hash}` : ""),
+		);
+	else
+		void target.loadFile(
+			path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
+			hash ? { hash } : undefined,
+		);
+}
+
+function notifyGuest() {
+	if (window && !window.isDestroyed())
+		window.webContents.send("guest:state", !!guestWindow);
+}
+
+function toggleGuestWindow(sameMonitor = false) {
+	if (guestWindow && !guestWindow.isDestroyed()) {
+		guestWindow.close();
+		return false;
+	}
+	const displays = screen.getAllDisplays();
+	const mainDisplay = window
+		? screen.getDisplayMatching(window.getBounds())
+		: screen.getPrimaryDisplay();
+	const target = sameMonitor
+		? mainDisplay
+		: displays.find((d) => d.id !== mainDisplay.id);
+	const options: BrowserWindowConstructorOptions = {
+		backgroundColor: "#000000",
+		autoHideMenuBar: true,
+		webPreferences: {
+			preload: path.join(__dirname, "preload.cjs"),
+			contextIsolation: true,
+			nodeIntegration: false,
+		},
+	};
+	if (target) {
+		Object.assign(options, {
+			...target.bounds,
+			frame: false,
+			fullscreen: true,
+		});
+	} else Object.assign(options, { width: 1280, height: 720 });
+	guestWindow = new BrowserWindow(options);
+	guestWindow.setMenuBarVisibility(false);
+	guestWindow.on("closed", () => {
+		guestWindow = undefined;
+		notifyGuest();
+	});
+	loadRenderer(guestWindow, "guest");
+	return true;
+}
+
 function createWindow() {
 	window = new BrowserWindow({
 		width: 1280,
@@ -402,12 +709,7 @@ function createWindow() {
 		},
 	});
 	window.setMenuBarVisibility(false);
-	if (MAIN_WINDOW_VITE_DEV_SERVER_URL)
-		void window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-	else
-		void window.loadFile(
-			path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
-		);
+	loadRenderer(window);
 }
 
 if (started) app.quit();
@@ -415,8 +717,12 @@ else {
 	app.whenReady().then(() => {
 		ipcMain.handle("camera:state", () => ({
 			...state,
-			directory: captureDir(),
+			directory: state.directory || captureDir(),
 		}));
+		ipcMain.handle("session:start", (_event, name: unknown) =>
+			startSession(name),
+		);
+		ipcMain.handle("session:end", () => endSession());
 		ipcMain.handle("camera:command", (_event, action: string) => {
 			if (
 				![
@@ -429,19 +735,57 @@ else {
 				].includes(action)
 			)
 				throw new Error("Unknown camera operation.");
-			return command(
-				action === "focus-release" ? "/focus/release" : `/${action}`,
-			);
+			return action === "capture"
+				? runSequence()
+				: command(
+						action === "focus-release" ? "/focus/release" : `/${action}`,
+					);
 		});
+		ipcMain.handle("camera:timer", (_event, seconds: unknown) => {
+			if (![0, 3, 5, 10].includes(seconds as number))
+				throw new Error("Unsupported timer value.");
+			if (sequence) throw new Error("A photo sequence is in progress.");
+			update({ timerSeconds: seconds as number });
+		});
+		ipcMain.handle("camera:layout", (_event, id: unknown, count: unknown) => {
+			if (sequence) throw new Error("A photo sequence is in progress.");
+			if (typeof id === "string" && id.startsWith("custom:")) {
+				if (!Number.isInteger(count) || (count as number) < 1 || (count as number) > 12)
+					throw new Error("Template needs between 1 and 12 photo slots.");
+				customCount = count as number;
+			} else if (!findLayout(id as string)) throw new Error("Unknown layout.");
+			update({ layoutId: id as string });
+		});
+		ipcMain.handle("camera:filter", (_event, id: unknown) => {
+			if (!findFilter(id as string)) throw new Error("Unknown filter.");
+			update({ filterId: id as string });
+		});
+		ipcMain.handle(
+			"compose:result",
+			(_event, id: number, data?: Uint8Array, error?: string) => {
+				const request = composeRequests.get(id);
+				if (!request) return;
+				composeRequests.delete(id);
+				if (data) request.resolve(Buffer.from(data));
+				else request.reject(new Error(error || "Image processing failed."));
+			},
+		);
+		ipcMain.handle("camera:save-final", () => saveFinal());
+		ipcMain.handle("camera:retake-final", () => retakeFinal());
 		ipcMain.handle("camera:setting", (_event, kind: unknown, value: unknown) =>
 			setCameraSetting(kind, value),
 		);
 		ipcMain.handle("camera:restart", () => startService());
 		ipcMain.handle("camera:open-folder", async () => {
-			await fs.mkdir(captureDir(), { recursive: true });
-			return shell.openPath(captureDir());
+			await fs.mkdir(state.directory || captureDir(), { recursive: true });
+			return shell.openPath(state.directory || captureDir());
 		});
+		ipcMain.handle("guest:toggle", (_event, sameMonitor: unknown) =>
+			toggleGuestWindow(sameMonitor === true),
+		);
+		ipcMain.handle("guest:is-open", () => !!guestWindow);
 		createWindow();
+		window?.on("closed", () => guestWindow?.close());
 		void startService();
 		app.on("activate", () => {
 			if (BrowserWindow.getAllWindows().length === 0) createWindow();

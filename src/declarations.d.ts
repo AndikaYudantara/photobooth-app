@@ -16,6 +16,14 @@ interface CameraState {
 	lastFile: string;
 	preview: string;
 	directory: string;
+	sessionName: string;
+	timerSeconds: number;
+	countdown: number;
+	layoutId: string;
+	filterId: string;
+	shot: number;
+	shots: number;
+	finalPreview: string;
 	settings: CameraSettings | null;
 	focus: "released" | "held" | "unknown";
 }
@@ -38,6 +46,27 @@ interface Window {
 			value: number | "faster" | "slower",
 		): Promise<void>;
 		openFolder(): Promise<string>;
+		startSession(name: string): Promise<void>;
+		setTimer(seconds: number): Promise<void>;
+		setLayout(id: string, count?: number): Promise<void>;
+		setFilter(id: string): Promise<void>;
+		onCompose(
+			callback: (
+				id: number,
+				payload: { layoutId: string; filterId: string; images: Uint8Array[] },
+			) => void,
+		): () => void;
+		finishCompose(
+			id: number,
+			data?: Uint8Array,
+			error?: string,
+		): Promise<void>;
+		saveFinal(): Promise<CameraState>;
+		retakeFinal(): Promise<CameraState>;
+		endSession(): Promise<void>;
+		toggleGuest(sameMonitor: boolean): Promise<boolean>;
+		isGuestOpen(): Promise<boolean>;
+		onGuest(callback: (open: boolean) => void): () => void;
 		onState(callback: (state: Partial<CameraState>) => void): () => void;
 	};
 }

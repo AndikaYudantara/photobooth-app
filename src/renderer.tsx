@@ -14,9 +14,15 @@ import {
 	Minus,
 	Plus,
 	Focus,
+	Monitor,
+	LayoutTemplate,
 } from "lucide-react";
 import "./index.css";
+import { TemplateEditor } from "./TemplateEditor";
+import { CUSTOM_PREFIX, loadTemplates, type Template } from "./templates";
 import { LivePreview } from "./LivePreview";
+import { composeLayout } from "./compose";
+import { LAYOUTS } from "./print-options.mjs";
 
 const initial: CameraState = {
 	service: "starting",
@@ -25,6 +31,14 @@ const initial: CameraState = {
 	lastFile: "",
 	preview: "",
 	directory: "",
+	sessionName: "",
+	timerSeconds: 0,
+	countdown: 0,
+	layoutId: "landscape-1",
+	filterId: "none",
+	shot: 0,
+	shots: 0,
+	finalPreview: "",
 	settings: null,
 	focus: "released",
 };
@@ -32,16 +46,76 @@ const initial: CameraState = {
 function App() {
 	const [camera, setCamera] = useState(initial);
 	const [busy, setBusy] = useState("");
-	const [view, setView] = useState<"live" | "photo">("live");
+	const [view, setView] = useState<"live" | "photo" | "template">("live");
+
+	const [failed, setFailed] = useState(false);
+	const [guestOpen, setGuestOpen] = useState(false);
+	const [sameMonitor, setSameMonitor] = useState(false);
+	const [sessionInput, setSessionInput] = useState("");
+	const [templates, setTemplates] = useState<Template[]>(loadTemplates);
 
 	useEffect(() => {
-		const unsubscribe = window.camera.onState((next) =>
-			setCamera((current) => ({ ...current, ...next })),
+		if (view !== "template") setTemplates(loadTemplates());
+	}, [view]);
+
+	// Keep the main process in sync when the active custom template is edited or deleted.
+	useEffect(() => {
+		if (!camera.layoutId.startsWith(CUSTOM_PREFIX) || camera.shots > 0) return;
+		const active = templates.find(
+			(item) => CUSTOM_PREFIX + item.id === camera.layoutId,
 		);
+		void window.camera
+			.setLayout(
+				active ? camera.layoutId : "landscape-1",
+				active?.slots.length,
+			)
+			.catch(() => undefined);
+	}, [templates, camera.layoutId, camera.shots]);
+
+	async function sessionAction(action: () => Promise<void>) {
+		try {
+			await action();
+		} catch (error) {
+			setFailed(true);
+			setCamera((current) => ({
+				...current,
+				message:
+					error instanceof Error
+						? error.message.replace(
+								/^Error invoking remote method '[^']+': Error: /,
+								"",
+							)
+						: String(error),
+			}));
+		}
+	}
+
+	useEffect(() => {
+		const unsubscribe = window.camera.onState((next) => {
+			if (next.message !== undefined) setFailed(false);
+			setCamera((current) => ({ ...current, ...next }));
+		});
+		void window.camera.isGuestOpen().then(setGuestOpen);
+		const offGuest = window.camera.onGuest(setGuestOpen);
+		const offCompose = window.camera.onCompose((id, payload) => {
+			composeLayout(payload.layoutId, payload.filterId, payload.images)
+				.then((data) => window.camera.finishCompose(id, data))
+				.catch((error) =>
+					window.camera.finishCompose(
+						id,
+						undefined,
+						error instanceof Error ? error.message : String(error),
+					),
+				);
+		});
 		void window.camera
 			.getState()
 			.then((next) => setCamera((current) => ({ ...current, ...next })));
-		return unsubscribe;
+		return () => {
+			unsubscribe();
+			offGuest();
+			offCompose();
+		};
 	}, []);
 
 	async function run(
@@ -57,6 +131,7 @@ function App() {
 		try {
 			await window.camera.command(action);
 		} catch (error) {
+			setFailed(true);
 			setCamera((current) => ({
 				...current,
 				message:
@@ -89,6 +164,7 @@ function App() {
 		try {
 			await window.camera.setSetting(kind, value);
 		} catch (error) {
+			setFailed(true);
 			setCamera((current) => ({
 				...current,
 				message:
@@ -157,8 +233,15 @@ function App() {
 									onClick={() => setView("photo")}>
 									<Image size={16} /> LAST CAPTURE
 								</button>
+								<button
+									className={view === "template" ? "active" : ""}
+									aria-pressed={view === "template"}
+									onClick={() => setView("template")}>
+									<LayoutTemplate size={16} /> TEMPLATE EDITOR
+								</button>
 							</div>
 						</div>
+						{view === "template" && <TemplateEditor />}
 						{camera.connected ? (
 							<LivePreview visible={view === "live"} />
 						) : (
@@ -196,7 +279,7 @@ function App() {
 							<div className="stage-corner bottom-left" />
 							<div className="stage-corner bottom-right" />
 						</div>
-						<div className="photo-footer">
+						<div className="photo-footer" hidden={view === "template"}>
 							<div>
 								<span className="footer-label">LAST CAPTURE</span>
 								<strong>{camera.lastFile || "No photos yet"}</strong>
@@ -214,7 +297,10 @@ function App() {
 								<FolderOpen size={19} />
 							</button>
 						</div>
-						<div className="capture-actions" aria-label="Capture controls">
+						<div
+							className="capture-actions"
+							aria-label="Capture controls"
+							hidden={view === "template"}>
 							<div className="capture-buttons">
 								<button
 									className={`focus-button ${camera.focus !== "released" ? "active" : ""}`}
@@ -245,12 +331,18 @@ function App() {
 								</button>
 								<button
 									className="capture-button"
-									disabled={!ready || !camera.connected || !!busy}
+									disabled={
+										!ready || !camera.connected || (!!busy && camera.shots === 0)
+									}
 									onClick={() => void run("capture")}>
 									<span className="shutter-icon">
 										<span />
 									</span>
-									{busy === "capture" ? "Capturing..." : "Take photo"}
+									{camera.shots > 0
+										? `Cancel (${camera.shot}/${camera.shots})`
+										: busy === "capture"
+											? "Capturing..."
+											: "Take photo"}
 								</button>
 								<button
 									className="download-button"
@@ -271,6 +363,25 @@ function App() {
 									</strong>
 								</div>
 							</div>
+						</div>
+						<div className="guest-bar" hidden={view === "template"}>
+							<label className="guest-same">
+								<input
+									type="checkbox"
+									checked={sameMonitor}
+									onChange={(event) => setSameMonitor(event.target.checked)}
+								/>
+								This monitor
+							</label>
+							<button
+								className="secondary-button guest-toggle"
+								aria-pressed={guestOpen}
+								onClick={() =>
+									void window.camera.toggleGuest(sameMonitor).then(setGuestOpen)
+								}>
+								<Monitor size={15} />{" "}
+								{guestOpen ? "Close guest display" : "Open guest display"}
+							</button>
 						</div>
 					</section>
 					<aside className="controls">
@@ -330,6 +441,44 @@ function App() {
 								onClick={() => void restart()}>
 								<RefreshCw size={15} /> Retry service
 							</button>
+						)}
+						<div className="divider spacious" />
+						<div className="settings-heading">
+							<span className="eyebrow small">SESSION</span>
+							<h3>{camera.sessionName || "No active session"}</h3>
+						</div>
+						{camera.sessionName ? (
+							<button
+								className="secondary-button"
+								disabled={!!busy}
+								onClick={() => void sessionAction(() => window.camera.endSession())}>
+								End session
+							</button>
+						) : (
+							<form
+								className="session-form"
+								onSubmit={(event) => {
+									event.preventDefault();
+									void sessionAction(async () => {
+										await window.camera.startSession(sessionInput);
+										setSessionInput("");
+									});
+								}}>
+								<input
+									type="text"
+									value={sessionInput}
+									maxLength={80}
+									placeholder="Session name, e.g. Wedding"
+									aria-label="Session name"
+									onChange={(event) => setSessionInput(event.target.value)}
+								/>
+								<button
+									className="secondary-button"
+									type="submit"
+									disabled={!!busy || !sessionInput.trim()}>
+									Start session
+								</button>
+							</form>
 						)}
 						<div className="divider spacious" />
 						<div className="settings-heading">
@@ -409,15 +558,73 @@ function App() {
 							</div>
 						</div>
 						<div className="setting-row">
+							<label htmlFor="camera-layout">Print layout (4R)</label>
+							<select
+								id="camera-layout"
+								value={camera.layoutId}
+								disabled={camera.shots > 0}
+								onChange={(event) => {
+									const custom = templates.find(
+										(item) => CUSTOM_PREFIX + item.id === event.target.value,
+									);
+									void sessionAction(() =>
+										window.camera.setLayout(
+											event.target.value,
+											custom?.slots.length,
+										),
+									);
+								}}>
+								{templates.length > 0 && (
+									<optgroup label="Custom templates">
+										{templates.map((item) => (
+											<option key={item.id} value={CUSTOM_PREFIX + item.id}>
+												{item.name} ({item.slots.length})
+											</option>
+										))}
+									</optgroup>
+								)}
+								{(["landscape", "portrait"] as const).map((orientation) => (
+									<optgroup
+										key={orientation}
+										label={orientation === "landscape" ? "Landscape" : "Portrait"}>
+										{LAYOUTS.filter((item) => item.orientation === orientation).map(
+											(item) => (
+												<option key={item.id} value={item.id}>
+													{item.label}
+												</option>
+											),
+										)}
+									</optgroup>
+								))}
+							</select>
+						</div>
+						<div className="setting-row">
+							<label htmlFor="camera-timer">Self-timer</label>
+							<select
+								id="camera-timer"
+								value={camera.timerSeconds}
+								disabled={camera.shots > 0}
+								onChange={(event) =>
+									void sessionAction(() =>
+										window.camera.setTimer(Number(event.target.value)),
+									)
+								}>
+								<option value={0}>Off</option>
+								<option value={3}>3 seconds</option>
+								<option value={5}>5 seconds</option>
+								<option value={10}>10 seconds</option>
+							</select>
+						</div>
+						<div className="setting-row">
 							<span>Aperture</span>
 							<output>{camera.settings?.aperture || "Unavailable"}</output>
 						</div>
 					</aside>
 				</div>
 				<div
-					className={`notice ${camera.service === "error" ? "error" : ""}`}
+					className={`notice ${camera.service === "error" || failed ? "error" : ""}`}
 					role="status">
-					{camera.service === "error" ? (
+					{camera.service === "error" || failed ? (
 						<CircleAlert size={16} />
 					) : (
 						<Check size={16} />
@@ -434,4 +641,23 @@ function App() {
 	);
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+const guestMode = location.hash === "#guest";
+
+function GuestApp() {
+	useEffect(() => {
+		const close = (event: KeyboardEvent) => {
+			if (event.key === "Escape") window.close();
+		};
+		window.addEventListener("keydown", close);
+		return () => window.removeEventListener("keydown", close);
+	}, []);
+	return (
+		<div className="guest-shell">
+			<LivePreview visible guest />
+		</div>
+	);
+}
+
+createRoot(document.getElementById("root")!).render(
+	guestMode ? <GuestApp /> : <App />,
+);

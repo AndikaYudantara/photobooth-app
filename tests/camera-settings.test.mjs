@@ -10,7 +10,7 @@ test("decodes camera settings and advertised ISO choices", () => {
 				type: 6,
 				form: 2,
 				current: "E8030000",
-				values: ["FFFFFF00", "E8030000", "E2040000", "invalid"],
+				values: ["FFFFFF00", "E8030000", "E2040000", "19000000", "invalid"],
 			},
 			{ code: "D20D", type: 6, enabled: 1, current: "1E000100" },
 			{ code: "5007", type: 4, current: "1801" },

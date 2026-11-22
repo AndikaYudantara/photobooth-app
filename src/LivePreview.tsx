@@ -1,8 +1,341 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, RefreshCw, Video } from "lucide-react";
+import {
+	Camera,
+	Check,
+	Focus,
+	LayoutTemplate,
+	RefreshCw,
+	RotateCcw,
+	Video,
+	X,
+} from "lucide-react";
+import { FILTERS, LAYOUTS, findFilter } from "./print-options.mjs";
+import {
+	loadTemplates,
+	resolveLayout,
+	templateToLayout,
+	type ResolvedLayout,
+} from "./templates";
 
-export function LivePreview({ visible }: { visible: boolean }) {
+const DEVICE_KEY = "photobooth.videoDevice";
+const VIDEO_RATIO = 16 / 9;
+
+function useCameraState() {
+	const [camera, setCamera] = useState<CameraState | null>(null);
+	useEffect(() => {
+		const unsubscribe = window.camera.onState((next) =>
+			setCamera((current) =>
+				current ? { ...current, ...next } : (next as CameraState),
+			),
+		);
+		void window.camera.getState().then((next) => setCamera(next));
+		return unsubscribe;
+	}, []);
+	return camera;
+}
+
+function CropGuide({ layoutId }: { layoutId: string }) {
+	const cell = resolveLayout(layoutId)?.cells[0];
+	if (!cell) return null;
+	const ratio = cell.w / cell.h;
+	const style =
+		ratio >= VIDEO_RATIO
+			? { width: "100%", aspectRatio: String(ratio) }
+			: { height: "100%", aspectRatio: String(ratio) };
+	return (
+		<div className="crop-guide" aria-hidden="true">
+			<div style={style} />
+		</div>
+	);
+}
+
+function TemplatePicker({
+	camera,
+	onClose,
+	onError,
+}: {
+	camera: CameraState;
+	onClose: () => void;
+	onError: (message: string) => void;
+}) {
+	const [templates] = useState(loadTemplates);
+	const groups: { title: string; items: ResolvedLayout[] }[] = [
+		{
+			title: "Custom templates",
+			items: templates
+				.filter((item) => item.slots.length > 0)
+				.map(templateToLayout),
+		},
+		{ title: "Presets", items: LAYOUTS as ResolvedLayout[] },
+	];
+
+	useEffect(() => {
+		const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [onClose]);
+
+	async function choose(layout: ResolvedLayout) {
+		try {
+			await window.camera.setLayout(layout.id, layout.count);
+			onClose();
+		} catch (cause) {
+			onError(
+				cause instanceof Error
+					? cause.message.replace(
+							/^Error invoking remote method '[^']+': Error: /,
+							"",
+						)
+					: String(cause),
+			);
+		}
+	}
+
+	return (
+		<div className="template-picker" role="dialog" aria-label="Choose a template">
+			<div className="template-picker-head">
+				<strong>Choose a template</strong>
+				<button aria-label="Back to live view" onClick={onClose}>
+					<X size={20} />
+				</button>
+			</div>
+			<div className="template-picker-body">
+				{groups
+					.filter((group) => group.items.length > 0)
+					.map((group) => (
+						<section key={group.title}>
+							<h3>{group.title}</h3>
+							<div className="template-picker-grid">
+								{group.items.map((layout) => (
+									<button
+										key={layout.id}
+										className={`template-card ${camera.layoutId === layout.id ? "active" : ""}`}
+										aria-pressed={camera.layoutId === layout.id}
+										onClick={() => void choose(layout)}>
+										<svg
+											viewBox={`0 0 ${layout.width} ${layout.height}`}
+											style={{ aspectRatio: `${layout.width} / ${layout.height}` }}>
+											<rect
+												width={layout.width}
+												height={layout.height}
+												fill={layout.background ?? "#fff"}
+											/>
+											{layout.backgroundImage && (
+												<image
+													href={layout.backgroundImage}
+													width={layout.width}
+													height={layout.height}
+													preserveAspectRatio="none"
+												/>
+											)}
+											{layout.cells.map((cell, index) => (
+												<g key={index}>
+													<rect
+														x={cell.x}
+														y={cell.y}
+														width={cell.w}
+														height={cell.h}
+														fill="#9fb09a"
+														fillOpacity={0.85}
+														stroke="#4c594a"
+														strokeWidth={6}
+													/>
+													<text
+														x={cell.x + cell.w / 2}
+														y={cell.y + cell.h / 2}
+														fontSize={Math.min(cell.w, cell.h) / 3}
+														textAnchor="middle"
+														dominantBaseline="central"
+														fill="#2d3a2b">
+														{index + 1}
+													</text>
+												</g>
+											))}
+										</svg>
+										<span>{layout.label}</span>
+										<small>
+											{layout.count} photo{layout.count === 1 ? "" : "s"} ·{" "}
+											{layout.orientation}
+										</small>
+									</button>
+								))}
+							</div>
+						</section>
+					))}
+			</div>
+		</div>
+	);
+}
+
+function CaptureOverlay({ camera }: { camera: CameraState | null }) {
+	const [busy, setBusy] = useState("");
+	const [error, setError] = useState("");
+	const [picking, setPicking] = useState(false);
+
+	useEffect(() => {
+		if (!error) return;
+		const timer = setTimeout(() => setError(""), 5000);
+		return () => clearTimeout(timer);
+	}, [error]);
+
+	async function run(action: "capture" | "focus" | "focus-release") {
+		setBusy(action);
+		setError("");
+		try {
+			await window.camera.command(action);
+		} catch (cause) {
+			setError(
+				cause instanceof Error
+					? cause.message.replace(
+							/^Error invoking remote method '[^']+': Error: /,
+							"",
+						)
+					: String(cause),
+			);
+		} finally {
+			setBusy("");
+		}
+	}
+
+	async function decideFinal(action: "save" | "retake") {
+		setBusy(action);
+		setError("");
+		try {
+			if (action === "save") await window.camera.saveFinal();
+			else await window.camera.retakeFinal();
+		} catch (cause) {
+			setError(
+				cause instanceof Error
+					? cause.message.replace(
+							/^Error invoking remote method '[^']+': Error: /,
+							"",
+						)
+					: String(cause),
+			);
+		} finally {
+			setBusy("");
+		}
+	}
+
+	const counting = (camera?.countdown ?? 0) > 0;
+	const active = (camera?.shots ?? 0) > 0;
+	const reviewing = !!camera?.finalPreview;
+	const disabled =
+		camera?.service !== "ready" || !camera.connected || (!!busy && !active);
+	const focusHeld = camera?.focus !== "released";
+	const currentLayout = camera ? resolveLayout(camera.layoutId) : undefined;
+	return (
+		<div className="capture-overlay">
+			{camera && !reviewing && <CropGuide layoutId={camera.layoutId} />}
+			{counting && (
+				<div className="countdown" aria-live="assertive">
+					<span key={`${camera!.shot}-${camera!.countdown}`}>
+						{camera!.countdown}
+					</span>
+				</div>
+			)}
+			{active && (
+				<div className="shot-counter">
+					Photo {camera!.shot} of {camera!.shots}
+				</div>
+			)}
+			{active && camera?.message && (
+				<div className="sequence-message" role="status">
+					{camera.message}
+				</div>
+			)}
+			{reviewing && (
+				<div className="final-preview" role="dialog" aria-label="Final photo review">
+					<img src={camera!.finalPreview} alt="Final photo" />
+					<div className="final-actions">
+						<button
+							className="final-retake"
+							disabled={!!busy}
+							onClick={() => void decideFinal("retake")}>
+							<RotateCcw size={16} />
+							{busy === "retake" ? "Retaking..." : "Retake"}
+						</button>
+						<button
+							className="final-save"
+							disabled={!!busy}
+							onClick={() => void decideFinal("save")}>
+							<Check size={16} />
+							{busy === "save" ? "Saving..." : "Save photo"}
+						</button>
+					</div>
+				</div>
+			)}
+			{!active && !reviewing && (
+				<div className="filter-bar" role="group" aria-label="Filters">
+					{FILTERS.map((filter) => (
+						<button
+							key={filter.id}
+							className={camera?.filterId === filter.id ? "active" : ""}
+							aria-pressed={camera?.filterId === filter.id}
+							onClick={() => void window.camera.setFilter(filter.id)}>
+							{filter.label}
+						</button>
+					))}
+				</div>
+			)}
+			{!active && !reviewing && (
+				<button
+					className="template-button"
+					title="Choose template"
+					onClick={() => setPicking(true)}>
+					<LayoutTemplate size={16} />
+					{currentLayout?.label ?? "Template"}
+				</button>
+			)}
+			{picking && camera && !active && !reviewing && (
+				<TemplatePicker
+					camera={camera}
+					onClose={() => setPicking(false)}
+					onError={setError}
+				/>
+			)}
+			{error && (
+				<div className="overlay-error" role="alert">
+					{error}
+				</div>
+			)}
+			{!reviewing && (
+				<div className="overlay-controls">
+					<button
+						className={`overlay-focus ${focusHeld ? "active" : ""}`}
+						disabled={disabled || active}
+						title={focusHeld ? "Release focus" : "Focus"}
+						aria-label={focusHeld ? "Release focus" : "Focus"}
+						aria-pressed={focusHeld}
+						onClick={() => void run(focusHeld ? "focus-release" : "focus")}>
+						<Focus size={22} />
+					</button>
+					<button
+						className={`overlay-shutter ${active ? "counting" : ""}`}
+						disabled={disabled}
+						title={active ? "Cancel" : "Take photo"}
+						aria-label={active ? "Cancel" : "Take photo"}
+						onClick={() => void run("capture")}>
+						<span />
+					</button>
+					{!!camera?.timerSeconds && !active && (
+						<span className="overlay-timer">{camera.timerSeconds}s</span>
+					)}
+				</div>
+			)}
+		</div>
+	);
+}
+
+export function LivePreview({
+	visible,
+	guest = false,
+}: {
+	visible: boolean;
+	guest?: boolean;
+}) {
 	const video = useRef<HTMLVideoElement>(null);
+	const camera = useCameraState();
 	const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
 	const [selected, setSelected] = useState("");
 	const [status, setStatus] = useState("Looking for capture devices...");
@@ -28,12 +361,16 @@ export function LivePreview({ visible }: { visible: boolean }) {
 				}
 				if (cancelled) return;
 				setDevices(available);
-				setSelected((current) =>
-					available.some((device) => device.deviceId === current)
-						? current
-						: available.find((device) => /mirabox/i.test(device.label))
-								?.deviceId || "",
-				);
+				setSelected((current) => {
+					const saved = localStorage.getItem(DEVICE_KEY) || "";
+					for (const id of [current, saved])
+						if (id && available.some((device) => device.deviceId === id))
+							return id;
+					return (
+						available.find((device) => /mirabox/i.test(device.label))
+							?.deviceId || ""
+					);
+				});
 				if (!available.length) setStatus("No video capture devices found.");
 				else if (!available.some((device) => /mirabox/i.test(device.label)))
 					setStatus("Select a video capture device.");
@@ -65,7 +402,12 @@ export function LivePreview({ visible }: { visible: boolean }) {
 		async function start() {
 			try {
 				const acquired = await navigator.mediaDevices.getUserMedia({
-					video: { deviceId: { exact: selected } },
+					video: {
+						deviceId: { exact: selected },
+						width: { ideal: 1920 },
+						height: { ideal: 1080 },
+						aspectRatio: { ideal: 16 / 9 },
+					},
 					audio: false,
 				});
 				if (cancelled) {
@@ -100,9 +442,19 @@ export function LivePreview({ visible }: { visible: boolean }) {
 		};
 	}, [selected, streamVersion]);
 
+	useEffect(() => {
+		if (!guest) return;
+		const follow = (event: StorageEvent) => {
+			if (event.key === DEVICE_KEY && event.newValue)
+				setSelected(event.newValue);
+		};
+		window.addEventListener("storage", follow);
+		return () => window.removeEventListener("storage", follow);
+	}, [guest]);
+
 	return (
-		<div className="live-preview" hidden={!visible}>
-			<div className="live-toolbar">
+		<div className={`live-preview ${guest ? "guest" : ""}`} hidden={!visible}>
+			<div className="live-toolbar" hidden={guest}>
 				<label htmlFor="preview-device">
 					<Video size={15} /> VIDEO SOURCE
 				</label>
@@ -111,6 +463,8 @@ export function LivePreview({ visible }: { visible: boolean }) {
 					value={selected}
 					onChange={(event) => {
 						setSelected(event.target.value);
+						if (event.target.value)
+							localStorage.setItem(DEVICE_KEY, event.target.value);
 						if (!event.target.value)
 							setStatus("Select a video capture device.");
 					}}>
@@ -139,6 +493,7 @@ export function LivePreview({ visible }: { visible: boolean }) {
 					muted
 					playsInline
 					aria-label="Live HDMI preview"
+					style={{ filter: findFilter(camera?.filterId ?? "none")?.css }}
 				/>
 				{status && (
 					<div className="live-status" role="status">
@@ -146,6 +501,7 @@ export function LivePreview({ visible }: { visible: boolean }) {
 						<span>{status}</span>
 					</div>
 				)}
+				<CaptureOverlay camera={camera} />
 			</div>
 		</div>
 	);

@@ -24,7 +24,7 @@ export function parseCameraSettings(data) {
 					...new Set(
 						iso.values
 							.map((value) => decode(value, 4))
-							.filter((value) => value !== null),
+							.filter((value) => value !== null && (value === 0xffffff || value >= 100)),
 					),
 				]
 			: [];
