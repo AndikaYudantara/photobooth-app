@@ -1,3 +1,12 @@
+import { buildFrameDataUrl } from "./frame-presets";
+import {
+	drawFrameLayer,
+	drawOrnamentItem,
+	drawRecessedSlotShadow,
+	drawTextItem,
+	prepareFrameSource,
+} from "./frame-render";
+import { resolveOrnamentSrc } from "./ornaments";
 import { findFilter } from "./print-options.mjs";
 import { resolveLayout } from "./templates";
 
@@ -24,13 +33,14 @@ export async function composeLayout(
 	canvas.height = layout.height;
 	const context = canvas.getContext("2d");
 	if (!context) throw new Error("Canvas is unavailable.");
+
+	const depth = layout.frameDepth ?? "none";
+
+	// 1. Base paper background behind photos
 	context.fillStyle = layout.background ?? "#ffffff";
 	context.fillRect(0, 0, canvas.width, canvas.height);
-	const backgroundImage = layout.backgroundImage
-		? await loadImage(layout.backgroundImage)
-		: undefined;
-	if (backgroundImage)
-		context.drawImage(backgroundImage, 0, 0, canvas.width, canvas.height);
+
+	// 2. Photos rendered BEHIND the frame so the frame overlaps them in 3D
 	for (const [index, cell] of layout.cells.entries()) {
 		const bitmap = await createImageBitmap(
 			new Blob([images[index] as Uint8Array<ArrayBuffer>], {
@@ -55,6 +65,74 @@ export async function composeLayout(
 		context.filter = "none";
 		bitmap.close();
 	}
+
+	// 3. Frame overlay rendered IN FRONT OF photos with 3D recessed shadow
+	const rawFrameImage = layout.frameImage ?? layout.backgroundImage;
+	let customTransparentOverlay = false;
+	let preparedCustomFrame: HTMLImageElement | HTMLCanvasElement | undefined;
+	if (rawFrameImage) {
+		const loaded = await loadImage(rawFrameImage);
+		const prepared = prepareFrameSource(
+			loaded,
+			canvas.width,
+			canvas.height,
+			layout.cells,
+		);
+		preparedCustomFrame = prepared.source;
+		customTransparentOverlay = !prepared.opaqueCutout;
+	}
+
+	if (depth !== "none" && !customTransparentOverlay) {
+		for (const cell of layout.cells) {
+			drawRecessedSlotShadow(context, cell, depth);
+		}
+	}
+
+	if (layout.framePresetId && layout.framePresetId !== "none") {
+		const presetUrl = buildFrameDataUrl(
+			layout.framePresetId,
+			canvas.width,
+			canvas.height,
+			layout.cells,
+			layout.background ?? "#ffffff",
+			depth,
+		);
+		if (presetUrl) {
+			const presetImg = await loadImage(presetUrl);
+			drawFrameLayer(context, presetImg, canvas.width, canvas.height, depth);
+		}
+	}
+
+	if (preparedCustomFrame) {
+		drawFrameLayer(
+			context,
+			preparedCustomFrame,
+			canvas.width,
+			canvas.height,
+			depth,
+		);
+	}
+
+	// 4. Ornaments / stickers rendered on top of the frame
+	if (layout.ornaments?.length) {
+		for (const item of layout.ornaments) {
+			const src = resolveOrnamentSrc(item);
+			if (!src) continue;
+			const ornamentImg = await loadImage(src);
+			drawOrnamentItem(context, item, ornamentImg, depth);
+		}
+	}
+
+	// 5. Text layers rendered on top after fonts finish loading
+	if (layout.texts?.length) {
+		if (document.fonts?.ready) {
+			await document.fonts.ready;
+		}
+		for (const textItem of layout.texts) {
+			drawTextItem(context, textItem);
+		}
+	}
+
 	const blob = await new Promise<Blob | null>((resolve) =>
 		canvas.toBlob(resolve, "image/jpeg", 0.93),
 	);

@@ -12,10 +12,15 @@ contextBridge.exposeInMainWorld("camera", {
 			| "focus"
 			| "focus-release",
 	) => ipcRenderer.invoke("camera:command", action),
-	setSetting: (kind: "iso" | "shutter", value: number | "faster" | "slower") =>
-		ipcRenderer.invoke("camera:setting", kind, value),
+	setProperty: (code: string, valueHex: string) =>
+		ipcRenderer.invoke("camera:property", code, valueHex),
 	restart: () => ipcRenderer.invoke("camera:restart"),
 	openFolder: () => ipcRenderer.invoke("camera:open-folder"),
+	listGallery: () => ipcRenderer.invoke("gallery:list"),
+	readGalleryPhoto: (filePath: string) =>
+		ipcRenderer.invoke("gallery:read", filePath),
+	showInFolder: (filePath: string) =>
+		ipcRenderer.invoke("gallery:show-in-folder", filePath),
 	startSession: (name: string) => ipcRenderer.invoke("session:start", name),
 	setTimer: (seconds: number) => ipcRenderer.invoke("camera:timer", seconds),
 	setLayout: (id: string, count?: number) =>

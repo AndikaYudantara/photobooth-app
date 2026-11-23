@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
 	Aperture,
+	BatteryFull,
+	BatteryLow,
+	BatteryMedium,
+	BatteryWarning,
 	Camera,
 	Check,
 	CircleAlert,
@@ -11,13 +15,13 @@ import {
 	RefreshCw,
 	Download,
 	Usb,
-	Minus,
-	Plus,
 	Focus,
 	Monitor,
 	LayoutTemplate,
 } from "lucide-react";
 import "./index.css";
+import { CameraSettingsPanel } from "./CameraSettingsPanel";
+import { Galleries } from "./Galleries";
 import { TemplateEditor } from "./TemplateEditor";
 import { CUSTOM_PREFIX, loadTemplates, type Template } from "./templates";
 import { LivePreview } from "./LivePreview";
@@ -46,7 +50,7 @@ const initial: CameraState = {
 function App() {
 	const [camera, setCamera] = useState(initial);
 	const [busy, setBusy] = useState("");
-	const [view, setView] = useState<"live" | "photo" | "template">("live");
+	const [view, setView] = useState<"live" | "gallery" | "template">("live");
 
 	const [failed, setFailed] = useState(false);
 	const [guestOpen, setGuestOpen] = useState(false);
@@ -65,10 +69,7 @@ function App() {
 			(item) => CUSTOM_PREFIX + item.id === camera.layoutId,
 		);
 		void window.camera
-			.setLayout(
-				active ? camera.layoutId : "landscape-1",
-				active?.slots.length,
-			)
+			.setLayout(active ? camera.layoutId : "landscape-1", active?.slots.length)
 			.catch(() => undefined);
 	}, [templates, camera.layoutId, camera.shots]);
 
@@ -156,13 +157,10 @@ function App() {
 		}
 	}
 
-	async function changeSetting(
-		kind: "iso" | "shutter",
-		value: number | "faster" | "slower",
-	) {
+	async function changeProperty(code: string, valueHex: string) {
 		setBusy("setting");
 		try {
-			await window.camera.setSetting(kind, value);
+			await window.camera.setProperty(code, valueHex);
 		} catch (error) {
 			setFailed(true);
 			setCamera((current) => ({
@@ -181,6 +179,17 @@ function App() {
 	}
 
 	const ready = camera.service === "ready";
+	const battery = camera.connected ? (camera.settings?.battery ?? null) : null;
+	const BatteryIcon =
+		battery === null
+			? BatteryFull
+			: battery < 15
+				? BatteryWarning
+				: battery < 35
+					? BatteryLow
+					: battery < 75
+						? BatteryMedium
+						: BatteryFull;
 	return (
 		<div className="app-shell">
 			<header className="topbar">
@@ -190,11 +199,11 @@ function App() {
 					</div>
 					<div>
 						<strong>photobooth</strong>
-						<span>CAMERA WORKSPACE</span>
+						<span>LOKA DEWATA PRODUCTION</span>
 					</div>
 				</div>
 				<div className="header-right">
-					<span className="header-label">STUDIO SESSION</span>
+					<span className="header-label">STATUS</span>
 					<span className={`status-pill ${camera.connected ? "online" : ""}`}>
 						<i />
 						{camera.connected ? "Camera connected" : "Camera offline"}
@@ -228,10 +237,10 @@ function App() {
 									<Camera size={16} /> LIVE
 								</button>
 								<button
-									className={view === "photo" ? "active" : ""}
-									aria-pressed={view === "photo"}
-									onClick={() => setView("photo")}>
-									<Image size={16} /> LAST CAPTURE
+									className={view === "gallery" ? "active" : ""}
+									aria-pressed={view === "gallery"}
+									onClick={() => setView("gallery")}>
+									<Image size={16} /> GALLERIES
 								</button>
 								<button
 									className={view === "template" ? "active" : ""}
@@ -252,34 +261,17 @@ function App() {
 								</div>
 							</div>
 						)}
-						<div
-							hidden={view !== "photo"}
-							className={`photo-stage ${camera.preview ? "has-photo" : ""}`}>
-							{camera.preview ? (
-								<img src={camera.preview} alt="Latest captured photograph" />
-							) : (
-								<div className="empty-stage">
-									<div className="frame-icon">
-										<Camera size={35} strokeWidth={1.2} />
-									</div>
-									<h2>
-										{camera.lastFile
-											? "Photo saved"
-											: "Your next shot starts here"}
-									</h2>
-									<p>
-										{camera.lastFile
-											? "This file format cannot be previewed here."
-											: "Captured photos will appear in this space."}
-									</p>
-								</div>
-							)}
-							<div className="stage-corner top-left" />
-							<div className="stage-corner top-right" />
-							<div className="stage-corner bottom-left" />
-							<div className="stage-corner bottom-right" />
-						</div>
-						<div className="photo-footer" hidden={view === "template"}>
+						<Galleries
+							visible={view === "gallery"}
+							sessionName={camera.sessionName}
+							directory={camera.directory}
+							lastFile={camera.lastFile}
+							onError={(message) => {
+								setFailed(true);
+								setCamera((current) => ({ ...current, message }));
+							}}
+						/>
+						<div className="photo-footer" hidden={view !== "live"}>
 							<div>
 								<span className="footer-label">LAST CAPTURE</span>
 								<strong>{camera.lastFile || "No photos yet"}</strong>
@@ -300,7 +292,7 @@ function App() {
 						<div
 							className="capture-actions"
 							aria-label="Capture controls"
-							hidden={view === "template"}>
+							hidden={view !== "live"}>
 							<div className="capture-buttons">
 								<button
 									className={`focus-button ${camera.focus !== "released" ? "active" : ""}`}
@@ -332,7 +324,9 @@ function App() {
 								<button
 									className="capture-button"
 									disabled={
-										!ready || !camera.connected || (!!busy && camera.shots === 0)
+										!ready ||
+										!camera.connected ||
+										(!!busy && camera.shots === 0)
 									}
 									onClick={() => void run("capture")}>
 									<span className="shutter-icon">
@@ -364,7 +358,7 @@ function App() {
 								</div>
 							</div>
 						</div>
-						<div className="guest-bar" hidden={view === "template"}>
+						<div className="guest-bar" hidden={view !== "live"}>
 							<label className="guest-same">
 								<input
 									type="checkbox"
@@ -419,6 +413,15 @@ function App() {
 											: "Unavailable"}
 							</strong>
 						</div>
+						{battery !== null && (
+							<div
+								className={`connection-line battery-line ${battery <= 20 ? "low" : ""}`}>
+								<span>BATTERY</span>
+								<strong aria-label="Camera battery">
+									<BatteryIcon size={15} /> {battery}%
+								</strong>
+							</div>
+						)}
 						<button
 							className="secondary-button"
 							disabled={!!busy || !ready}
@@ -451,7 +454,9 @@ function App() {
 							<button
 								className="secondary-button"
 								disabled={!!busy}
-								onClick={() => void sessionAction(() => window.camera.endSession())}>
+								onClick={() =>
+									void sessionAction(() => window.camera.endSession())
+								}>
 								End session
 							</button>
 						) : (
@@ -482,80 +487,8 @@ function App() {
 						)}
 						<div className="divider spacious" />
 						<div className="settings-heading">
-							<span className="eyebrow small">EXPOSURE</span>
-							<h3>Camera settings</h3>
-						</div>
-						<div className="setting-row">
-							<label htmlFor="camera-iso">ISO</label>
-							<select
-								id="camera-iso"
-								value={camera.settings?.iso ?? ""}
-								disabled={
-									!ready ||
-									!camera.connected ||
-									!!busy ||
-									!camera.settings?.isoChoices.length
-								}
-								onChange={(event) =>
-									void changeSetting("iso", Number(event.target.value))
-								}>
-								{(camera.settings?.iso == null ||
-									!camera.settings.isoChoices.includes(
-										camera.settings.iso,
-									)) && (
-									<option value={camera.settings?.iso ?? ""}>
-										{camera.settings?.iso == null
-											? "Unavailable"
-											: camera.settings.iso === 0xffffff
-												? "Auto"
-												: camera.settings.iso}
-									</option>
-								)}
-								{camera.settings?.isoChoices
-									.filter(
-										(value) =>
-											value === 0xffffff || (value >= 1 && value <= 99999),
-									)
-									.map((value) => (
-										<option key={value} value={value}>
-											{value === 0xffffff ? "Auto" : value}
-										</option>
-									))}
-							</select>
-						</div>
-						<div className="setting-row">
-							<span>Shutter speed</span>
-							<div className="shutter-control">
-								<button
-									className="icon-button"
-									title="Slower shutter"
-									aria-label="Slower shutter"
-									disabled={
-										!ready ||
-										!camera.connected ||
-										!!busy ||
-										!camera.settings?.shutterAvailable
-									}
-									onClick={() => void changeSetting("shutter", "slower")}>
-									<Minus size={16} />
-								</button>
-								<output aria-label="Shutter speed">
-									{camera.settings?.shutter || "Unavailable"}
-								</output>
-								<button
-									className="icon-button"
-									title="Faster shutter"
-									aria-label="Faster shutter"
-									disabled={
-										!ready ||
-										!camera.connected ||
-										!!busy ||
-										!camera.settings?.shutterAvailable
-									}
-									onClick={() => void changeSetting("shutter", "faster")}>
-									<Plus size={16} />
-								</button>
-							</div>
+							<span className="eyebrow small">BOOTH</span>
+							<h3>Print & timer</h3>
 						</div>
 						<div className="setting-row">
 							<label htmlFor="camera-layout">Print layout (4R)</label>
@@ -586,14 +519,16 @@ function App() {
 								{(["landscape", "portrait"] as const).map((orientation) => (
 									<optgroup
 										key={orientation}
-										label={orientation === "landscape" ? "Landscape" : "Portrait"}>
-										{LAYOUTS.filter((item) => item.orientation === orientation).map(
-											(item) => (
-												<option key={item.id} value={item.id}>
-													{item.label}
-												</option>
-											),
-										)}
+										label={
+											orientation === "landscape" ? "Landscape" : "Portrait"
+										}>
+										{LAYOUTS.filter(
+											(item) => item.orientation === orientation,
+										).map((item) => (
+											<option key={item.id} value={item.id}>
+												{item.label}
+											</option>
+										))}
 									</optgroup>
 								))}
 							</select>
@@ -615,10 +550,20 @@ function App() {
 								<option value={10}>10 seconds</option>
 							</select>
 						</div>
-						<div className="setting-row">
-							<span>Aperture</span>
-							<output>{camera.settings?.aperture || "Unavailable"}</output>
+						<div className="divider spacious" />
+						<div className="settings-heading">
+							<span className="eyebrow small">PROPERTIES</span>
+							<h3>Camera settings</h3>
 						</div>
+						<CameraSettingsPanel
+							settings={camera.settings}
+							connected={camera.connected}
+							ready={ready}
+							busy={!!busy || camera.shots > 0}
+							onChangeProperty={(code, valueHex) =>
+								void changeProperty(code, valueHex)
+							}
+						/>
 					</aside>
 				</div>
 				<div

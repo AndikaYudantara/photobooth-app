@@ -9,6 +9,8 @@ import {
 	Video,
 	X,
 } from "lucide-react";
+import { buildFrameDataUrl } from "./frame-presets";
+import { resolveOrnamentSrc } from "./ornaments";
 import { FILTERS, LAYOUTS, findFilter } from "./print-options.mjs";
 import {
 	loadTemplates,
@@ -120,14 +122,6 @@ function TemplatePicker({
 												height={layout.height}
 												fill={layout.background ?? "#fff"}
 											/>
-											{layout.backgroundImage && (
-												<image
-													href={layout.backgroundImage}
-													width={layout.width}
-													height={layout.height}
-													preserveAspectRatio="none"
-												/>
-											)}
 											{layout.cells.map((cell, index) => (
 												<g key={index}>
 													<rect
@@ -136,7 +130,7 @@ function TemplatePicker({
 														width={cell.w}
 														height={cell.h}
 														fill="#9fb09a"
-														fillOpacity={0.85}
+														fillOpacity={0.9}
 														stroke="#4c594a"
 														strokeWidth={6}
 													/>
@@ -151,6 +145,86 @@ function TemplatePicker({
 													</text>
 												</g>
 											))}
+											{layout.framePresetId &&
+												layout.framePresetId !== "none" && (() => {
+													const presetHref = buildFrameDataUrl(
+														layout.framePresetId,
+														layout.width,
+														layout.height,
+														layout.cells,
+														layout.background ?? "#fff",
+														layout.frameDepth ?? "deep",
+													);
+													return presetHref ? (
+														<image
+															href={presetHref}
+															width={layout.width}
+															height={layout.height}
+															preserveAspectRatio="none"
+														/>
+													) : null;
+												})()}
+											{(layout.frameImage ?? layout.backgroundImage) && (
+												<image
+													href={layout.frameImage ?? layout.backgroundImage}
+													width={layout.width}
+													height={layout.height}
+													preserveAspectRatio="none"
+												/>
+											)}
+											{layout.ornaments?.map((orn) => {
+												const href = resolveOrnamentSrc(orn);
+												if (!href) return null;
+												return (
+													<image
+														key={orn.id}
+														href={href}
+														x={orn.x}
+														y={orn.y}
+														width={orn.w}
+														height={orn.h}
+														opacity={orn.opacity ?? 1}
+														transform={
+															orn.rotation
+																? `rotate(${orn.rotation} ${orn.x} ${orn.y})`
+																: undefined
+														}
+													/>
+												);
+											})}
+											{layout.texts?.map((item) => {
+												const anchor =
+													item.align === "center"
+														? "middle"
+														: item.align === "right"
+															? "end"
+															: "start";
+												const tx =
+													item.align === "center"
+														? item.x + item.w / 2
+														: item.align === "right"
+															? item.x + item.w
+															: item.x;
+												return (
+													<text
+														key={item.id}
+														x={tx}
+														y={item.y + item.fontSize * 0.9}
+														fontSize={item.fontSize}
+														fontFamily={item.fontFamily}
+														fontWeight={item.fontWeight}
+														fontStyle={item.fontStyle}
+														fill={item.color}
+														textAnchor={anchor}
+														transform={
+															item.rotation
+																? `rotate(${item.rotation} ${item.x} ${item.y})`
+																: undefined
+														}>
+														{item.text.split(/\r?\n/)[0]}
+													</text>
+												);
+											})}
 										</svg>
 										<span>{layout.label}</span>
 										<small>

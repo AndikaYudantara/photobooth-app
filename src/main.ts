@@ -19,7 +19,15 @@ import { captureWithRetry } from "./capture-retry.mjs";
 import { createCaptureNamer, timestampName } from "./capture-names.mjs";
 import { findFilter, findLayout } from "./print-options.mjs";
 import { createSessionDirectory } from "./session-folder.mjs";
-import { parseCameraSettings } from "./camera-settings.mjs";
+import {
+	parseCameraSettings,
+	validatePropertyWrite,
+} from "./camera-settings.mjs";
+import {
+	isImageFile,
+	isPathInsideDir,
+	listFinalPhotoFiles,
+} from "./gallery.mjs";
 
 const execFileAsync = promisify(execFile);
 const captureDir = () => path.join(app.getPath("pictures"), "Photobooth");
@@ -438,8 +446,15 @@ async function command(endpoint: string) {
 		}
 		if (endpoint === "/capture") update({ focus: "released" });
 		shutterRequestStarted = false;
-		if (endpoint === "/connect")
-			update({ connected: true, message: "Camera connected" });
+		if (endpoint === "/connect") {
+			let settings: CameraSettings | null = null;
+			try {
+				settings = parseCameraSettings(await request("/properties"));
+			} catch {
+				settings = null;
+			}
+			update({ connected: true, settings, message: "Camera connected" });
+		}
 		if (endpoint === "/disconnect")
 			update({
 				connected: false,
@@ -569,39 +584,24 @@ function endSession() {
 	});
 }
 
-async function setCameraSetting(kind: unknown, value: unknown) {
-	if (busy) throw new Error("A camera operation is already in progress.");
+async function setCameraProperty(code: unknown, valueHex: unknown) {
+	if (busy || sequence)
+		throw new Error("A camera operation is already in progress.");
 	if (state.service !== "ready" || !state.connected || !state.settings)
 		throw new Error("Camera settings are unavailable.");
-	let endpoint: string;
-	if (
-		kind === "iso" &&
-		typeof value === "number" &&
-		Number.isInteger(value) &&
-		state.settings.isoChoices.includes(value) &&
-		(value === 0xffffff || (value >= 1 && value <= 99999))
-	) {
-		endpoint = `/iso/${value === 0xffffff ? "auto" : value}`;
-	} else if (
-		kind === "shutter" &&
-		(value === "faster" || value === "slower") &&
-		state.settings.shutterAvailable
-	) {
-		endpoint = `/shutter/${value}`;
-	} else throw new Error("Unsupported camera setting.");
+	const validated = validatePropertyWrite(state.settings, code, valueHex);
+	const endpoint = `/properties/${validated.code}/${validated.valueHex}`;
 	busy = true;
 	try {
 		await request(endpoint, "POST", 60000);
-		update({ message: "Camera setting updated" });
+		update({ message: `${validated.label} updated` });
 	} catch (error) {
 		const timedOut =
 			error instanceof Error &&
 			(error.name === "TimeoutError" || error.name === "AbortError");
 		const failure = timedOut
 			? new Error(
-					kind === "iso"
-						? `ISO ${value === 0xffffff ? "Auto" : value} could not be set; the camera does not accept it in its current mode.`
-						: "The camera did not respond to the setting change.",
+					`${validated.label} could not be set; the camera did not respond or rejected it in the current mode.`,
 				)
 			: error;
 		update({
@@ -772,13 +772,79 @@ else {
 		);
 		ipcMain.handle("camera:save-final", () => saveFinal());
 		ipcMain.handle("camera:retake-final", () => retakeFinal());
-		ipcMain.handle("camera:setting", (_event, kind: unknown, value: unknown) =>
-			setCameraSetting(kind, value),
+		ipcMain.handle(
+			"camera:property",
+			(_event, code: unknown, valueHex: unknown) =>
+				setCameraProperty(code, valueHex),
 		);
 		ipcMain.handle("camera:restart", () => startService());
 		ipcMain.handle("camera:open-folder", async () => {
 			await fs.mkdir(state.directory || captureDir(), { recursive: true });
 			return shell.openPath(state.directory || captureDir());
+		});
+		ipcMain.handle("gallery:list", async () => {
+			const files = await listFinalPhotoFiles(captureDir(), state.directory);
+			const items = await Promise.all(
+				files.map(async (entry) => {
+					let thumbnail = "";
+					try {
+						const img = nativeImage.createFromPath(entry.path);
+						if (!img.isEmpty()) {
+							const resized =
+								img.getSize().width > 480 ? img.resize({ width: 480 }) : img;
+							thumbnail = `data:image/jpeg;base64,${resized.toJPEG(82).toString("base64")}`;
+						}
+					} catch {
+						// Fallback below if nativeImage cannot decode the file.
+					}
+					if (!thumbnail) {
+						const ext = path.extname(entry.name).toLowerCase();
+						const mime =
+							ext === ".png"
+								? "image/png"
+								: ext === ".webp"
+									? "image/webp"
+									: "image/jpeg";
+						const raw = await fs.readFile(entry.path);
+						thumbnail = `data:${mime};base64,${raw.toString("base64")}`;
+					}
+					return {
+						path: entry.path,
+						name: entry.name,
+						session: entry.session,
+						createdAt: entry.mtimeMs,
+						thumbnail,
+					};
+				}),
+			);
+			return items;
+		});
+		ipcMain.handle("gallery:read", async (_event, filePath: unknown) => {
+			if (
+				typeof filePath !== "string" ||
+				!isImageFile(filePath) ||
+				!isPathInsideDir(captureDir(), filePath)
+			) {
+				throw new Error("Invalid photo path.");
+			}
+			const ext = path.extname(filePath).toLowerCase();
+			const mime =
+				ext === ".png"
+					? "image/png"
+					: ext === ".webp"
+						? "image/webp"
+						: "image/jpeg";
+			const data = await fs.readFile(filePath);
+			return `data:${mime};base64,${data.toString("base64")}`;
+		});
+		ipcMain.handle("gallery:show-in-folder", (_event, filePath: unknown) => {
+			if (
+				typeof filePath !== "string" ||
+				!isPathInsideDir(captureDir(), filePath)
+			) {
+				throw new Error("Invalid photo path.");
+			}
+			shell.showItemInFolder(filePath);
 		});
 		ipcMain.handle("guest:toggle", (_event, sameMonitor: unknown) =>
 			toggleGuestWindow(sameMonitor === true),

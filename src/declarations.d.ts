@@ -1,12 +1,41 @@
 /// <reference types="@electron-forge/plugin-vite/forge-vite-env" />
 declare module "*.css";
 
+interface CameraPropertyOption {
+	hex: string;
+	label: string;
+}
+
+interface CameraPropertyRange {
+	min: number;
+	max: number;
+	step: number;
+}
+
+interface CameraProperty {
+	code: string;
+	label: string;
+	group: "exposure" | "image" | "camera";
+	type: number;
+	writeMethod: "direct" | "incremental" | "unavailable";
+	writable: boolean;
+	control: "select" | "stepper-select" | "boolean" | "range" | "readonly";
+	boolean: boolean;
+	currentHex: string | null;
+	currentValue: number | null;
+	displayValue: string;
+	options: CameraPropertyOption[];
+	range: CameraPropertyRange | null;
+}
+
 interface CameraSettings {
 	iso: number | null;
 	isoChoices: number[];
 	shutter: string | null;
 	shutterAvailable: boolean;
 	aperture: string | null;
+	battery: number | null;
+	properties: CameraProperty[];
 }
 
 interface CameraState {
@@ -28,6 +57,14 @@ interface CameraState {
 	focus: "released" | "held" | "unknown";
 }
 
+interface GalleryItem {
+	path: string;
+	name: string;
+	session: string;
+	createdAt: number;
+	thumbnail: string;
+}
+
 interface Window {
 	camera: {
 		getState(): Promise<CameraState>;
@@ -41,11 +78,11 @@ interface Window {
 				| "focus-release",
 		): Promise<CameraState>;
 		restart(): Promise<void>;
-		setSetting(
-			kind: "iso" | "shutter",
-			value: number | "faster" | "slower",
-		): Promise<void>;
+		setProperty(code: string, valueHex: string): Promise<void>;
 		openFolder(): Promise<string>;
+		listGallery(): Promise<GalleryItem[]>;
+		readGalleryPhoto(filePath: string): Promise<string>;
+		showInFolder(filePath: string): Promise<void>;
 		startSession(name: string): Promise<void>;
 		setTimer(seconds: number): Promise<void>;
 		setLayout(id: string, count?: number): Promise<void>;
