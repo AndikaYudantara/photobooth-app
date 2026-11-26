@@ -28,6 +28,15 @@ import {
 	isPathInsideDir,
 	listFinalPhotoFiles,
 } from "./gallery.mjs";
+import {
+	choosePrinter,
+	drawPrintWithBleed,
+	openPrinterPreferences,
+	printDocument,
+	printerStatus,
+	saveAndPrint,
+	validateSafeMargin,
+} from "./printers.mjs";
 
 const execFileAsync = promisify(execFile);
 const captureDir = () => path.join(app.getPath("pictures"), "Photobooth");
@@ -67,6 +76,207 @@ const composeRequests = new Map<
 >();
 let composeId = 0;
 let customCount = 1;
+let printerState: PrinterState = {
+	printers: [],
+	selectedName: "",
+	safeMargin: 0,
+};
+let printerPreference = "";
+let printing = false;
+let savingFinal = false;
+let printerReady: Promise<void> | undefined;
+
+async function loadPrinterPreference() {
+	try {
+		const saved: unknown = JSON.parse(
+			await fs.readFile(
+				path.join(app.getPath("userData"), "printer.json"),
+				"utf8",
+			),
+		);
+		if (
+			!saved ||
+			typeof saved !== "object" ||
+			!("name" in saved) ||
+			typeof saved.name !== "string"
+		)
+			throw new Error("Invalid saved printer preference.");
+		printerPreference = saved.name;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
+	try {
+		const saved: unknown = JSON.parse(
+			await fs.readFile(
+				path.join(app.getPath("userData"), "print-margin.json"),
+				"utf8",
+			),
+		);
+		printerState = { ...printerState, safeMargin: validateSafeMargin(saved) };
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+	}
+}
+
+async function readPrinters() {
+	printerReady ??= loadPrinterPreference();
+	await printerReady;
+	if (!window || window.isDestroyed())
+		throw new Error("Main window is not available.");
+	const installed = await window.webContents.getPrintersAsync();
+	const { stdout } = await execFileAsync(
+		"powershell.exe",
+		[
+			"-NoProfile",
+			"-NonInteractive",
+			"-Command",
+			"$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); ConvertTo-Json -InputObject @(Get-CimInstance Win32_Printer | Select-Object Name,Default,WorkOffline,PrinterStatus) -Compress",
+		],
+		{ windowsHide: true, timeout: 15000 },
+	);
+	const details: {
+		Name: string;
+		Default: boolean;
+		WorkOffline: boolean;
+		PrinterStatus: number;
+	}[] = JSON.parse(stdout);
+	const printers: PrinterState["printers"] = installed.map((printer) => {
+		const detail = details.find(
+			(item) => item.Name.toLowerCase() === printer.name.toLowerCase(),
+		);
+		return {
+			name: printer.name,
+			displayName: printer.displayName || printer.name,
+			status: printerStatus(detail),
+		};
+	});
+	const systemDefault = details.find((item) => item.Default)?.Name ?? "";
+	printerState = {
+		...printerState,
+		printers,
+		selectedName: choosePrinter(printers, printerPreference, systemDefault),
+	};
+	for (const target of [window, guestWindow])
+		if (target && !target.isDestroyed())
+			target.webContents.send("printer:state", printerState);
+	return printerState;
+}
+
+async function refreshPrinters() {
+	try {
+		return await readPrinters();
+	} catch (error) {
+		printerState = { ...printerState, printers: [] };
+		for (const target of [window, guestWindow])
+			if (target && !target.isDestroyed())
+				target.webContents.send("printer:state", printerState);
+		throw error;
+	}
+}
+
+async function selectPrinter(name: unknown) {
+	if (
+		typeof name !== "string" ||
+		!printerState.printers.some((printer) => printer.name === name)
+	)
+		throw new Error("Select an installed printer.");
+	await fs.writeFile(
+		path.join(app.getPath("userData"), "printer.json"),
+		JSON.stringify({ name }),
+	);
+	printerPreference = name;
+	printerState = { ...printerState, selectedName: name };
+	for (const target of [window, guestWindow])
+		if (target && !target.isDestroyed())
+			target.webContents.send("printer:state", printerState);
+	return printerState;
+}
+
+async function setPrintSafeMargin(value: unknown) {
+	printerReady ??= loadPrinterPreference();
+	await printerReady;
+	const safeMargin = validateSafeMargin(value);
+	await fs.writeFile(
+		path.join(app.getPath("userData"), "print-margin.json"),
+		JSON.stringify(safeMargin),
+	);
+	printerState = { ...printerState, safeMargin };
+	for (const target of [window, guestWindow])
+		if (target && !target.isDestroyed())
+			target.webContents.send("printer:state", printerState);
+	return printerState;
+}
+
+async function printImage(data: Buffer, printerName: string) {
+	const image = nativeImage.createFromBuffer(data);
+	if (image.isEmpty())
+		throw new Error("The photo could not be decoded for printing.");
+	const { width, height } = image.getSize();
+	const safeMargin = printerState.safeMargin;
+	const printWindow = new BrowserWindow({
+		show: false,
+		webPreferences: { contextIsolation: true, nodeIntegration: false },
+	});
+	try {
+		await printWindow.loadURL(
+			`data:text/html;charset=utf-8,${encodeURIComponent(printDocument)}`,
+		);
+		const src = `data:image/png;base64,${image.toPNG().toString("base64")}`;
+		await printWindow.webContents.executeJavaScript(
+			`document.images[0].src = ${JSON.stringify(src)}; document.images[0].decode()`,
+		);
+		if (safeMargin > 0) {
+			await printWindow.webContents.executeJavaScript(`
+				(async () => {
+					const image = document.images[0];
+					const canvas = document.createElement("canvas");
+					canvas.width = image.naturalWidth;
+					canvas.height = image.naturalHeight;
+					const context = canvas.getContext("2d");
+					if (!context) throw new Error("Print canvas is unavailable.");
+					(${drawPrintWithBleed.toString()})(context, image, ${safeMargin});
+					image.src = canvas.toDataURL("image/png");
+					await image.decode();
+				})()
+			`);
+		}
+		await new Promise<void>((resolve, reject) => {
+			printWindow.webContents.print(
+				{
+					silent: true,
+					deviceName: printerName,
+					landscape: width > height,
+					usePrinterDefaultPageSize: true,
+					margins: { marginType: "none" },
+				},
+				(success, reason) =>
+					success
+						? resolve()
+						: reject(new Error(reason || "The print job failed.")),
+			);
+		});
+	} finally {
+		if (!printWindow.isDestroyed()) printWindow.close();
+	}
+}
+
+async function withPrinter(action: (name: string) => Promise<void>) {
+	if (printing) throw new Error("A print job is already in progress.");
+	printing = true;
+	try {
+		const current = await refreshPrinters();
+		const printer = current.printers.find(
+			(item) => item.name === current.selectedName,
+		);
+		if (!printer || printer.status === "offline")
+			throw new Error(
+				"The selected printer is unavailable. Check its connection and refresh printers.",
+			);
+		await action(printer.name);
+	} finally {
+		printing = false;
+	}
+}
 
 function composeInRenderer(payload: {
 	layoutId: string;
@@ -105,6 +315,10 @@ async function runSequence() {
 		return state;
 	}
 	if (busy) throw new Error("A camera operation is already in progress.");
+	if (pendingFinal || savingFinal || printing)
+		throw new Error(
+			"Finish the current photo before starting another sequence.",
+		);
 	if (state.service !== "ready" || !state.connected)
 		throw new Error("Camera is not connected.");
 	const layout = state.layoutId.startsWith("custom:")
@@ -530,25 +744,32 @@ async function command(endpoint: string) {
 }
 
 async function saveFinal() {
-	if (!pendingFinal)
-		throw new Error("No final image is waiting to be saved.");
-	const data = pendingFinal;
-	pendingFinal = undefined;
-	const finalDir = path.join(state.directory || captureDir(), "final");
-	await fs.mkdir(finalDir, { recursive: true });
-	const name = `final_${timestampName(new Date())}.jpg`;
-	await fs.writeFile(path.join(finalDir, name), data);
-	const relativeName = path.join("final", name);
-	update({
-		finalPreview: "",
-		lastFile: relativeName,
-		preview: `data:image/jpeg;base64,${data.toString("base64")}`,
-		message: `Final image saved: ${relativeName}`,
-	});
-	return state;
+	if (savingFinal) throw new Error("The final image is already being saved.");
+	if (!pendingFinal) throw new Error("No final image is waiting to be saved.");
+	savingFinal = true;
+	try {
+		const data = pendingFinal;
+		const finalDir = path.join(state.directory || captureDir(), "final");
+		await fs.mkdir(finalDir, { recursive: true });
+		const name = `final_${timestampName(new Date())}.jpg`;
+		await fs.writeFile(path.join(finalDir, name), data);
+		pendingFinal = undefined;
+		const relativeName = path.join("final", name);
+		update({
+			finalPreview: "",
+			lastFile: relativeName,
+			preview: `data:image/jpeg;base64,${data.toString("base64")}`,
+			message: `Final image saved: ${relativeName}`,
+		});
+		return state;
+	} finally {
+		savingFinal = false;
+	}
 }
 
 async function retakeFinal() {
+	if (savingFinal || printing)
+		throw new Error("A photo is being saved or printed.");
 	pendingFinal = undefined;
 	update({ finalPreview: "", message: "Retaking photo..." });
 	return runSequence();
@@ -770,8 +991,48 @@ else {
 				else request.reject(new Error(error || "Image processing failed."));
 			},
 		);
-		ipcMain.handle("camera:save-final", () => saveFinal());
+		ipcMain.handle("camera:save-final", () => {
+			if (printing) throw new Error("A print job is already in progress.");
+			return saveFinal();
+		});
+		ipcMain.handle("camera:save-and-print", () =>
+			withPrinter(async (name) => {
+				if (!pendingFinal)
+					throw new Error("No final image is waiting to be saved.");
+				const data = pendingFinal;
+				try {
+					await saveAndPrint(
+						() => saveFinal(),
+						() => printImage(data, name),
+					);
+					update({ message: "Photo saved and print job submitted." });
+				} catch (error) {
+					if (!pendingFinal)
+						update({
+							message: error instanceof Error ? error.message : String(error),
+						});
+					throw error;
+				}
+			}),
+		);
 		ipcMain.handle("camera:retake-final", () => retakeFinal());
+		ipcMain.handle("printer:refresh", () => refreshPrinters());
+		ipcMain.handle("printer:select", (_event, name: unknown) =>
+			selectPrinter(name),
+		);
+		ipcMain.handle("printer:safe-margin", (_event, value: unknown) =>
+			setPrintSafeMargin(value),
+		);
+		ipcMain.handle("printer:preferences", async () => {
+			const current = await refreshPrinters();
+			await openPrinterPreferences(
+				current.printers,
+				current.selectedName,
+				(file: string, args: string[]) =>
+					execFileAsync(file, args, { windowsHide: false }),
+			);
+		});
+		ipcMain.handle("printer:state", () => printerState);
 		ipcMain.handle(
 			"camera:property",
 			(_event, code: unknown, valueHex: unknown) =>
@@ -846,6 +1107,18 @@ else {
 			}
 			shell.showItemInFolder(filePath);
 		});
+		ipcMain.handle("gallery:print", (_event, filePath: unknown) =>
+			withPrinter(async (name) => {
+				if (
+					typeof filePath !== "string" ||
+					!isImageFile(filePath) ||
+					!isPathInsideDir(captureDir(), filePath)
+				)
+					throw new Error("Invalid photo path.");
+				await printImage(await fs.readFile(filePath), name);
+				update({ message: "Print job submitted." });
+			}),
+		);
 		ipcMain.handle("guest:toggle", (_event, sameMonitor: unknown) =>
 			toggleGuestWindow(sameMonitor === true),
 		);

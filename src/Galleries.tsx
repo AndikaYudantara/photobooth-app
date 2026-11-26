@@ -4,6 +4,7 @@ import {
 	ChevronRight,
 	FolderOpen,
 	Image as ImageIcon,
+	Printer,
 	RefreshCw,
 	X,
 } from "lucide-react";
@@ -29,12 +30,14 @@ export function Galleries({
 	sessionName,
 	directory,
 	lastFile,
+	printerAvailable,
 	onError,
 }: {
 	visible: boolean;
 	sessionName: string;
 	directory: string;
 	lastFile: string;
+	printerAvailable: boolean;
 	onError?: (message: string) => void;
 }) {
 	const [items, setItems] = useState<GalleryItem[]>([]);
@@ -43,6 +46,7 @@ export function Galleries({
 	const [refreshTick, setRefreshTick] = useState(0);
 	const [activeIndex, setActiveIndex] = useState<number | null>(null);
 	const [fullSrc, setFullSrc] = useState("");
+	const [printing, setPrinting] = useState(false);
 
 	useEffect(() => {
 		if (!visible) return;
@@ -79,6 +83,26 @@ export function Galleries({
 	}, [visible, sessionName, directory, lastFile, refreshTick]);
 
 	const activeItem = activeIndex !== null ? items[activeIndex] : undefined;
+
+	async function printPhoto(filePath: string) {
+		setPrinting(true);
+		setError("");
+		try {
+			await window.camera.printGalleryPhoto(filePath);
+		} catch (cause) {
+			const message =
+				cause instanceof Error
+					? cause.message.replace(
+							/^Error invoking remote method '[^']+': Error: /,
+							"",
+						)
+					: String(cause);
+			setError(message);
+			onError?.(message);
+		} finally {
+			setPrinting(false);
+		}
+	}
 
 	useEffect(() => {
 		if (!activeItem) {
@@ -227,6 +251,18 @@ export function Galleries({
 							<button
 								type="button"
 								className="gallery-lightbox-btn"
+								disabled={!printerAvailable || printing}
+								title={
+									printerAvailable
+										? "Print photo"
+										: "No available printer selected"
+								}
+								onClick={() => void printPhoto(activeItem.path)}>
+								<Printer size={16} /> {printing ? "Printing..." : "Print"}
+							</button>
+							<button
+								type="button"
+								className="gallery-lightbox-btn"
 								title="Show in folder"
 								onClick={() =>
 									void window.camera.showInFolder(activeItem.path)
@@ -243,6 +279,11 @@ export function Galleries({
 						</div>
 					</div>
 					<div className="gallery-lightbox-stage">
+						{error && (
+							<div className="gallery-print-error" role="alert">
+								{error}
+							</div>
+						)}
 						<button
 							type="button"
 							className="gallery-nav prev"

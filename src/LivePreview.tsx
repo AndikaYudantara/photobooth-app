@@ -4,6 +4,7 @@ import {
 	Check,
 	Focus,
 	LayoutTemplate,
+	Printer,
 	RefreshCw,
 	RotateCcw,
 	Video,
@@ -12,6 +13,7 @@ import {
 import { buildFrameDataUrl } from "./frame-presets";
 import { resolveOrnamentSrc } from "./ornaments";
 import { FILTERS, LAYOUTS, findFilter } from "./print-options.mjs";
+import { usePrinters } from "./usePrinters";
 import {
 	loadTemplates,
 	resolveLayout,
@@ -245,6 +247,7 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 	const [busy, setBusy] = useState("");
 	const [error, setError] = useState("");
 	const [picking, setPicking] = useState(false);
+	const { available: printerAvailable } = usePrinters();
 
 	useEffect(() => {
 		if (!error) return;
@@ -271,11 +274,12 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 		}
 	}
 
-	async function decideFinal(action: "save" | "retake") {
+	async function decideFinal(action: "save" | "save-print" | "retake") {
 		setBusy(action);
 		setError("");
 		try {
 			if (action === "save") await window.camera.saveFinal();
+			else if (action === "save-print") await window.camera.saveAndPrint();
 			else await window.camera.retakeFinal();
 		} catch (cause) {
 			setError(
@@ -319,7 +323,10 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 				</div>
 			)}
 			{reviewing && (
-				<div className="final-preview" role="dialog" aria-label="Final photo review">
+				<div
+					className="final-preview"
+					role="dialog"
+					aria-label="Final photo review">
 					<img src={camera!.finalPreview} alt="Final photo" />
 					<div className="final-actions">
 						<button
@@ -336,6 +343,17 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 							<Check size={16} />
 							{busy === "save" ? "Saving..." : "Save photo"}
 						</button>
+						{printerAvailable && (
+							<button
+								className="final-save"
+								disabled={!!busy}
+								onClick={() => void decideFinal("save-print")}>
+								<Printer size={16} />
+								{busy === "save-print"
+									? "Saving & printing..."
+									: "Save & print"}
+							</button>
+						)}
 					</div>
 				</div>
 			)}

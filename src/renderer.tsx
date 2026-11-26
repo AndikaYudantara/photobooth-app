@@ -17,6 +17,7 @@ import {
 	Usb,
 	Focus,
 	Monitor,
+	Printer,
 	LayoutTemplate,
 } from "lucide-react";
 import "./index.css";
@@ -27,6 +28,7 @@ import { CUSTOM_PREFIX, loadTemplates, type Template } from "./templates";
 import { LivePreview } from "./LivePreview";
 import { composeLayout } from "./compose";
 import { LAYOUTS } from "./print-options.mjs";
+import { usePrinters } from "./usePrinters";
 
 const initial: CameraState = {
 	service: "starting",
@@ -57,6 +59,93 @@ function App() {
 	const [sameMonitor, setSameMonitor] = useState(false);
 	const [sessionInput, setSessionInput] = useState("");
 	const [templates, setTemplates] = useState<Template[]>(loadTemplates);
+	const { printers, available: printerAvailable } = usePrinters();
+	const [printerError, setPrinterError] = useState("");
+	const [checkingPrinters, setCheckingPrinters] = useState(false);
+	const [openingPrinterPreferences, setOpeningPrinterPreferences] =
+		useState(false);
+	const [printerPreferencesError, setPrinterPreferencesError] = useState("");
+	const [savingPrintMargin, setSavingPrintMargin] = useState(false);
+	const [printMarginError, setPrintMarginError] = useState("");
+
+	async function refreshPrinters() {
+		setCheckingPrinters(true);
+		try {
+			await window.camera.refreshPrinters();
+			setPrinterError("");
+		} catch (error) {
+			setPrinterError(
+				error instanceof Error
+					? error.message.replace(
+							/^Error invoking remote method '[^']+': Error: /,
+							"",
+						)
+					: String(error),
+			);
+		} finally {
+			setCheckingPrinters(false);
+		}
+	}
+
+	useEffect(() => {
+		void refreshPrinters();
+		const timer = setInterval(() => void refreshPrinters(), 30000);
+		return () => clearInterval(timer);
+	}, []);
+
+	async function changePrinter(name: string) {
+		try {
+			await window.camera.selectPrinter(name);
+			setPrinterError("");
+		} catch (error) {
+			setPrinterError(
+				error instanceof Error
+					? error.message.replace(
+							/^Error invoking remote method '[^']+': Error: /,
+							"",
+						)
+					: String(error),
+			);
+		}
+	}
+
+	async function openPrinterPreferences() {
+		setOpeningPrinterPreferences(true);
+		setPrinterPreferencesError("");
+		try {
+			await window.camera.openPrinterPreferences();
+		} catch (error) {
+			setPrinterPreferencesError(
+				error instanceof Error
+					? error.message.replace(
+							/^Error invoking remote method '[^']+': Error: /,
+							"",
+						)
+					: String(error),
+			);
+		} finally {
+			setOpeningPrinterPreferences(false);
+		}
+	}
+
+	async function changePrintMargin(value: number) {
+		setSavingPrintMargin(true);
+		try {
+			await window.camera.setPrintSafeMargin(value);
+			setPrintMarginError("");
+		} catch (error) {
+			setPrintMarginError(
+				error instanceof Error
+					? error.message.replace(
+							/^Error invoking remote method '[^']+': Error: /,
+							"",
+						)
+					: String(error),
+			);
+		} finally {
+			setSavingPrintMargin(false);
+		}
+	}
 
 	useEffect(() => {
 		if (view !== "template") setTemplates(loadTemplates());
@@ -266,6 +355,7 @@ function App() {
 							sessionName={camera.sessionName}
 							directory={camera.directory}
 							lastFile={camera.lastFile}
+							printerAvailable={printerAvailable}
 							onError={(message) => {
 								setFailed(true);
 								setCamera((current) => ({ ...current, message }));
@@ -490,6 +580,96 @@ function App() {
 							<span className="eyebrow small">BOOTH</span>
 							<h3>Print & timer</h3>
 						</div>
+						<div className="setting-row">
+							<label htmlFor="default-printer">
+								<Printer size={15} /> Default printer
+							</label>
+							<select
+								id="default-printer"
+								value={printers.selectedName}
+								onChange={(event) => void changePrinter(event.target.value)}>
+								{!printers.selectedName && (
+									<option value="">No printer available</option>
+								)}
+								{printers.selectedName &&
+									!printers.printers.some(
+										(printer) => printer.name === printers.selectedName,
+									) && (
+										<option value={printers.selectedName}>
+											Selected printer unavailable
+										</option>
+									)}
+								{printers.printers.map((printer) => (
+									<option key={printer.name} value={printer.name}>
+										{printer.displayName} ({printer.status})
+									</option>
+								))}
+							</select>
+							<button
+								type="button"
+								className="icon-button printer-refresh"
+								disabled={checkingPrinters}
+								title="Refresh printers"
+								aria-label="Refresh printers"
+								onClick={() => void refreshPrinters()}>
+								<RefreshCw size={15} />
+							</button>
+						</div>
+						{printerError && (
+							<p className="printer-error" role="alert">
+								Printer check: {printerError}
+							</p>
+						)}
+						<button
+							type="button"
+							className="secondary-button"
+							disabled={
+								openingPrinterPreferences ||
+								!printers.printers.some(
+									(printer) => printer.name === printers.selectedName,
+								)
+							}
+							onClick={() => void openPrinterPreferences()}>
+							<Printer size={16} />{" "}
+							{openingPrinterPreferences
+								? "Printer preferences open"
+								: "Printer preferences"}
+						</button>
+						{printerPreferencesError && (
+							<p className="printer-error" role="alert">
+								Printer preferences: {printerPreferencesError}
+							</p>
+						)}
+						<p className="printer-help">
+							Set paper size, paper type and quality in the printer driver.
+						</p>
+						<div className="setting-row">
+							<label htmlFor="print-safe-margin">Print safe margin</label>
+							<select
+								id="print-safe-margin"
+								value={printers.safeMargin}
+								disabled={savingPrintMargin}
+								onChange={(event) =>
+									void changePrintMargin(Number(event.target.value))
+								}>
+								<option value={0}>Off</option>
+								{[1, 2, 3, 4, 5].map((value) => (
+									<option key={value} value={value}>
+										{value}%
+									</option>
+								))}
+							</select>
+						</div>
+						{printMarginError && (
+							<p className="printer-error" role="alert">
+								Print safe margin: {printMarginError}
+							</p>
+						)}
+						<p className="printer-help">
+							Shrinks the print and extends its edges to protect borders from
+							driver expansion. Start with 2% and test; saved photos are
+							unchanged.
+						</p>
 						<div className="setting-row">
 							<label htmlFor="camera-layout">Print layout (4R)</label>
 							<select

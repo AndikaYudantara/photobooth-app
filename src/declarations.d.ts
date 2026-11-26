@@ -65,6 +65,16 @@ interface GalleryItem {
 	thumbnail: string;
 }
 
+interface PrinterState {
+	printers: {
+		name: string;
+		displayName: string;
+		status: "online" | "offline" | "unknown";
+	}[];
+	selectedName: string;
+	safeMargin: number;
+}
+
 interface Window {
 	camera: {
 		getState(): Promise<CameraState>;
@@ -93,13 +103,17 @@ interface Window {
 				payload: { layoutId: string; filterId: string; images: Uint8Array[] },
 			) => void,
 		): () => void;
-		finishCompose(
-			id: number,
-			data?: Uint8Array,
-			error?: string,
-		): Promise<void>;
+		finishCompose(id: number, data?: Uint8Array, error?: string): Promise<void>;
 		saveFinal(): Promise<CameraState>;
+		saveAndPrint(): Promise<void>;
 		retakeFinal(): Promise<CameraState>;
+		getPrinters(): Promise<PrinterState>;
+		refreshPrinters(): Promise<PrinterState>;
+		selectPrinter(name: string): Promise<PrinterState>;
+		setPrintSafeMargin(value: number): Promise<PrinterState>;
+		openPrinterPreferences(): Promise<void>;
+		printGalleryPhoto(filePath: string): Promise<void>;
+		onPrinters(callback: (state: PrinterState) => void): () => void;
 		endSession(): Promise<void>;
 		toggleGuest(sameMonitor: boolean): Promise<boolean>;
 		isGuestOpen(): Promise<boolean>;

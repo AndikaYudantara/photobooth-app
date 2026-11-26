@@ -43,7 +43,22 @@ contextBridge.exposeInMainWorld("camera", {
 	finishCompose: (id: number, data?: Uint8Array, error?: string) =>
 		ipcRenderer.invoke("compose:result", id, data, error),
 	saveFinal: () => ipcRenderer.invoke("camera:save-final"),
+	saveAndPrint: () => ipcRenderer.invoke("camera:save-and-print"),
 	retakeFinal: () => ipcRenderer.invoke("camera:retake-final"),
+	getPrinters: () => ipcRenderer.invoke("printer:state"),
+	refreshPrinters: () => ipcRenderer.invoke("printer:refresh"),
+	selectPrinter: (name: string) => ipcRenderer.invoke("printer:select", name),
+	setPrintSafeMargin: (value: number) =>
+		ipcRenderer.invoke("printer:safe-margin", value),
+	openPrinterPreferences: () => ipcRenderer.invoke("printer:preferences"),
+	printGalleryPhoto: (filePath: string) =>
+		ipcRenderer.invoke("gallery:print", filePath),
+	onPrinters: (callback: (state: PrinterState) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, state: PrinterState) =>
+			callback(state);
+		ipcRenderer.on("printer:state", listener);
+		return () => ipcRenderer.removeListener("printer:state", listener);
+	},
 	endSession: () => ipcRenderer.invoke("session:end"),
 	toggleGuest: (sameMonitor: boolean) =>
 		ipcRenderer.invoke("guest:toggle", sameMonitor),
