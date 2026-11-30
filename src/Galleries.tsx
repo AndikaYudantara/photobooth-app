@@ -8,6 +8,8 @@ import {
 	RefreshCw,
 	X,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { useDrive } from "./useDrive";
 
 function formatTimestamp(ms: number) {
 	return new Date(ms).toLocaleString(undefined, {
@@ -47,6 +49,8 @@ export function Galleries({
 	const [activeIndex, setActiveIndex] = useState<number | null>(null);
 	const [fullSrc, setFullSrc] = useState("");
 	const [printing, setPrinting] = useState(false);
+	const drive = useDrive();
+	const [drivePhoto, setDrivePhoto] = useState<{ path: string; photo: DrivePhotoStatus }>();
 
 	useEffect(() => {
 		if (!visible) return;
@@ -83,6 +87,17 @@ export function Galleries({
 	}, [visible, sessionName, directory, lastFile, refreshTick]);
 
 	const activeItem = activeIndex !== null ? items[activeIndex] : undefined;
+
+	useEffect(() => {
+		if (!activeItem) return;
+		let cancelled = false;
+		void window.camera.getDrivePhoto(activeItem.path).then((status) => {
+			if (!cancelled) setDrivePhoto({ path: activeItem.path, photo: status });
+		}).catch((cause) => {
+			if (!cancelled) setError(cause instanceof Error ? cause.message : String(cause));
+		});
+		return () => { cancelled = true; };
+	}, [activeItem, drive]);
 
 	async function printPhoto(filePath: string) {
 		setPrinting(true);
@@ -293,6 +308,16 @@ export function Galleries({
 							<ChevronLeft size={26} />
 						</button>
 						<img src={fullSrc || activeItem.thumbnail} alt={activeItem.name} />
+						{drive.connected && (
+							<div className="gallery-drive">
+								{drivePhoto?.path === activeItem.path && drivePhoto.photo.status === "ready" && drivePhoto.photo.url ? (
+									<>
+										<QRCodeSVG value={drivePhoto.photo.url} size={150} marginSize={4} />
+										<span>Scan to download</span>
+									</>
+								) : <span>{drivePhoto?.path === activeItem.path && drivePhoto.photo.status === "expired" ? "Link expired" : "Waiting for Drive upload"}</span>}
+							</div>
+						)}
 						<button
 							type="button"
 							className="gallery-nav next"

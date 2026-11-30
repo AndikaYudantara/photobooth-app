@@ -14,6 +14,8 @@ import { buildFrameDataUrl } from "./frame-presets";
 import { resolveOrnamentSrc } from "./ornaments";
 import { FILTERS, LAYOUTS, findFilter } from "./print-options.mjs";
 import { usePrinters } from "./usePrinters";
+import { QRCodeSVG } from "qrcode.react";
+import { useDrive } from "./useDrive";
 import {
 	loadTemplates,
 	resolveLayout,
@@ -248,6 +250,8 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 	const [error, setError] = useState("");
 	const [picking, setPicking] = useState(false);
 	const { available: printerAvailable } = usePrinters();
+	const drive = useDrive();
+	const [dismissedShare, setDismissedShare] = useState("");
 
 	useEffect(() => {
 		if (!error) return;
@@ -357,6 +361,36 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 					</div>
 				</div>
 			)}
+			{!reviewing &&
+				!active &&
+				drive.connected &&
+				drive.currentPath &&
+				dismissedShare !== drive.currentPath && (
+					<div className="drive-share" role="status">
+						<button
+							type="button"
+							className="drive-share-close"
+							aria-label="Close download QR code"
+							onClick={() => setDismissedShare(drive.currentPath)}>
+							<X size={18} />
+						</button>
+						{drive.photo.status === "ready" && drive.photo.url ? (
+							<>
+								<strong>Scan to download your photo</strong>
+								<QRCodeSVG value={drive.photo.url} size={180} marginSize={4} />
+								<small>Available for 30 days</small>
+							</>
+						) : (
+							<strong>
+								{drive.photo.status === "expired"
+									? "Photo link expired"
+									: drive.error
+										? "Upload delayed. Please ask the attendant."
+										: "Preparing your download..."}
+							</strong>
+						)}
+					</div>
+				)}
 			{!active && !reviewing && (
 				<div className="filter-bar" role="group" aria-label="Filters">
 					{FILTERS.map((filter) => (

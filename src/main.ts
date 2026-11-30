@@ -1,6 +1,7 @@
 import {
 	app,
 	BrowserWindow,
+	dialog,
 	ipcMain,
 	nativeImage,
 	screen,
@@ -19,6 +20,8 @@ import { captureWithRetry } from "./capture-retry.mjs";
 import { createCaptureNamer, timestampName } from "./capture-names.mjs";
 import { findFilter, findLayout } from "./print-options.mjs";
 import { createSessionDirectory } from "./session-folder.mjs";
+import { DriveSync } from "./drive-sync";
+import { DriveAuth } from "./drive-auth";
 import {
 	parseCameraSettings,
 	validatePropertyWrite,
@@ -85,6 +88,24 @@ let printerPreference = "";
 let printing = false;
 let savingFinal = false;
 let printerReady: Promise<void> | undefined;
+let drive: DriveSync | undefined;
+let driveError = "";
+
+function driveState(): DriveState {
+	return drive?.state ?? {
+		connected: false,
+		email: "",
+		error: driveError,
+		currentPath: "",
+		photo: { status: "unavailable" },
+	};
+}
+
+function notifyDrive() {
+	for (const target of [window, guestWindow])
+		if (target && !target.isDestroyed())
+			target.webContents.send("drive:state", driveState());
+}
 
 async function loadPrinterPreference() {
 	try {
@@ -327,6 +348,7 @@ async function runSequence() {
 	const filter = findFilter(state.filterId);
 	if (!layout || !filter) throw new Error("Unknown layout or filter.");
 	const current: Sequence = { cancelled: false };
+	drive?.setCurrent("");
 	sequence = current;
 	pendingFinal = undefined;
 	const files: string[] = [];
@@ -753,6 +775,7 @@ async function saveFinal() {
 		await fs.mkdir(finalDir, { recursive: true });
 		const name = `final_${timestampName(new Date())}.jpg`;
 		await fs.writeFile(path.join(finalDir, name), data);
+		drive?.setCurrent(path.join(finalDir, name));
 		pendingFinal = undefined;
 		const relativeName = path.join("final", name);
 		update({
@@ -784,6 +807,7 @@ async function startSession(name: unknown) {
 		name,
 		new Date(),
 	);
+	drive?.setCurrent("");
 	update({
 		sessionName: name.trim(),
 		directory,
@@ -796,6 +820,7 @@ async function startSession(name: unknown) {
 function endSession() {
 	if (busy || sequence || pendingFinal)
 		throw new Error("A camera operation is already in progress.");
+	drive?.setCurrent("");
 	update({
 		sessionName: "",
 		directory: "",
@@ -936,6 +961,26 @@ function createWindow() {
 if (started) app.quit();
 else {
 	app.whenReady().then(() => {
+		ipcMain.handle("drive:state", () => driveState());
+		ipcMain.handle("drive:connect", async () => {
+			if (!drive || !window) throw new Error(driveError || "Drive sync is not available.");
+			const selected = await dialog.showOpenDialog(window, {
+				title: "Select Google OAuth Desktop app credentials",
+				properties: ["openFile"],
+				filters: [{ name: "Google OAuth credentials", extensions: ["json"] }],
+			});
+			if (selected.canceled) return;
+			await drive.connect(selected.filePaths[0]);
+		});
+		ipcMain.handle("drive:retry", () => {
+			if (!drive) throw new Error(driveError || "Drive sync is not available.");
+			drive.kick();
+		});
+		ipcMain.handle("drive:photo", (_event, filePath: unknown) => {
+			if (typeof filePath !== "string" || !isImageFile(filePath) || !isPathInsideDir(captureDir(), filePath))
+				throw new Error("Invalid photo path.");
+			return drive?.photo(filePath) ?? { status: "unavailable" };
+		});
 		ipcMain.handle("camera:state", () => ({
 			...state,
 			directory: state.directory || captureDir(),
@@ -1124,6 +1169,13 @@ else {
 		);
 		ipcMain.handle("guest:is-open", () => !!guestWindow);
 		createWindow();
+		const driveDataDir = app.getPath("userData");
+		drive = new DriveSync(captureDir(), driveDataDir, new DriveAuth(path.join(driveDataDir, "drive-credentials")), notifyDrive);
+		void drive.initialize().then(notifyDrive).catch((error: unknown) => {
+			driveError = error instanceof Error ? error.message : String(error);
+			drive = undefined;
+			notifyDrive();
+		});
 		window?.on("closed", () => guestWindow?.close());
 		void startService();
 		app.on("activate", () => {
@@ -1136,6 +1188,7 @@ else {
 		if (quitting) return;
 		event.preventDefault();
 		quitting = true;
+		drive?.stop();
 		void shutdown().finally(() => app.quit());
 	});
 }

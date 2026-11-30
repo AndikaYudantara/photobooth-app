@@ -29,6 +29,7 @@ import { LivePreview } from "./LivePreview";
 import { composeLayout } from "./compose";
 import { LAYOUTS } from "./print-options.mjs";
 import { usePrinters } from "./usePrinters";
+import { useDrive } from "./useDrive";
 
 const initial: CameraState = {
 	service: "starting",
@@ -67,6 +68,30 @@ function App() {
 	const [printerPreferencesError, setPrinterPreferencesError] = useState("");
 	const [savingPrintMargin, setSavingPrintMargin] = useState(false);
 	const [printMarginError, setPrintMarginError] = useState("");
+	const drive = useDrive();
+	const [driveBusy, setDriveBusy] = useState(false);
+	const [driveError, setDriveError] = useState("");
+
+	async function connectDrive() {
+		setDriveBusy(true);
+		setDriveError("");
+		try {
+			await window.camera.connectDrive();
+		} catch (error) {
+			setDriveError(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : String(error));
+		} finally {
+			setDriveBusy(false);
+		}
+	}
+
+	async function retryDrive() {
+		setDriveError("");
+		try {
+			await window.camera.retryDrive();
+		} catch (error) {
+			setDriveError(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : String(error));
+		}
+	}
 
 	async function refreshPrinters() {
 		setCheckingPrinters(true);
@@ -574,6 +599,26 @@ function App() {
 									Start session
 								</button>
 							</form>
+						)}
+						<div className="divider spacious" />
+						<div className="settings-heading">
+							<span className="eyebrow small">DIGITAL COPIES</span>
+							<h3>Google Drive</h3>
+						</div>
+						<p className="printer-help">
+							{drive.connected ? `Connected: ${drive.email}` : "Connect a personal Google Drive to share individual photos."}
+						</p>
+						<button type="button" className="secondary-button" disabled={driveBusy} onClick={() => void connectDrive()}>
+							{driveBusy ? "Waiting for Google sign-in..." : drive.connected ? "Reconnect Google Drive" : "Connect Google Drive"}
+						</button>
+						<p className="printer-help">Existing and new final photos upload automatically. Drive copies are removed after 30 days while the app is running; local photos are kept.</p>
+						{(driveError || drive.error) && (
+							<p className="printer-error" role="alert">
+								Drive: {driveError || drive.error}
+							</p>
+						)}
+						{drive.connected && drive.error && (
+							<button type="button" className="secondary-button" onClick={() => void retryDrive()}>Retry Drive sync</button>
 						)}
 						<div className="divider spacious" />
 						<div className="settings-heading">

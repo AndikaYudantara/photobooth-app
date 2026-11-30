@@ -75,6 +75,20 @@ interface PrinterState {
 	safeMargin: number;
 }
 
+interface DrivePhotoStatus {
+	status: "pending" | "ready" | "expired" | "unavailable";
+	url?: string;
+	expiresAt?: number;
+}
+
+interface DriveState {
+	connected: boolean;
+	email: string;
+	error: string;
+	currentPath: string;
+	photo: DrivePhotoStatus;
+}
+
 interface Window {
 	camera: {
 		getState(): Promise<CameraState>;
@@ -113,6 +127,11 @@ interface Window {
 		setPrintSafeMargin(value: number): Promise<PrinterState>;
 		openPrinterPreferences(): Promise<void>;
 		printGalleryPhoto(filePath: string): Promise<void>;
+		getDriveState(): Promise<DriveState>;
+		connectDrive(): Promise<void>;
+		retryDrive(): Promise<void>;
+		getDrivePhoto(filePath: string): Promise<DrivePhotoStatus>;
+		onDrive(callback: (state: DriveState) => void): () => void;
 		onPrinters(callback: (state: PrinterState) => void): () => void;
 		endSession(): Promise<void>;
 		toggleGuest(sameMonitor: boolean): Promise<boolean>;

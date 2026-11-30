@@ -44,6 +44,7 @@
     "electron-squirrel-startup": "^1.0.1",
     "konva": "^10.10.0",
     "lucide-react": "^1.77.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-konva": "^19.3.2",

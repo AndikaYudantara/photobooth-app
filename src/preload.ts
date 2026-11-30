@@ -53,6 +53,17 @@ contextBridge.exposeInMainWorld("camera", {
 	openPrinterPreferences: () => ipcRenderer.invoke("printer:preferences"),
 	printGalleryPhoto: (filePath: string) =>
 		ipcRenderer.invoke("gallery:print", filePath),
+	getDriveState: () => ipcRenderer.invoke("drive:state"),
+	connectDrive: () => ipcRenderer.invoke("drive:connect"),
+	retryDrive: () => ipcRenderer.invoke("drive:retry"),
+	getDrivePhoto: (filePath: string) =>
+		ipcRenderer.invoke("drive:photo", filePath),
+	onDrive: (callback: (state: DriveState) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, state: DriveState) =>
+			callback(state);
+		ipcRenderer.on("drive:state", listener);
+		return () => ipcRenderer.removeListener("drive:state", listener);
+	},
 	onPrinters: (callback: (state: PrinterState) => void) => {
 		const listener = (_event: Electron.IpcRendererEvent, state: PrinterState) =>
 			callback(state);

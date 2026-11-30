@@ -26,6 +26,18 @@ Choose **Save & print** on the final photo review, or open a photo in **Gallerie
 
 To protect a custom border from borderless expansion, set **Print safe margin** under **Print & timer**. The app proportionally shrinks the artwork for printing and stretches its outermost pixels into the surrounding bleed; saved images are unchanged. The setting applies to both new and gallery prints and is remembered between sessions. It defaults to Off. Start at 2% (about 2 mm on the short side of 4 x 6 in paper), use the smallest driver expansion that avoids white edges, and adjust after test prints. The long-side margin is proportionally larger. Match the paper size and image aspect ratio: mismatches or printer alignment can still cause white edges or cropping, and stretched edge details may be visible.
 
+## Google Drive digital copies
+
+You can use a personal Google account and its existing Drive storage. To set it up:
+
+1. While signed in to that account, use [Google's Personal mode setup](https://console.cloud.google.com/auth/overview/personal) to create a project and an OAuth client of type **Desktop app**. Download the client JSON and keep it private. Personal mode is for the account that created the client; it cannot later be changed to another audience type.
+2. Enable the [Google Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) in the same project.
+3. In the app, select **Connect Google Drive**, choose the downloaded JSON, and complete Google sign-in in your browser. Use the same Google account that owns the personal-mode project. Keep the JSON for reconnecting; never commit or share it.
+
+The app uploads both existing and newly saved final photos to a private Drive folder named **Photobooth digital copies**. Each uploaded photo is individually shared as **anyone with the link can view**; anyone receiving a link can forward it. A QR code appears after saving, and each photo's QR code is also available in Galleries. The QR opens the Drive photo page, where guests can download it. Raw captures are not uploaded. Local saving and printing do not wait for Drive.
+
+Drive copies are permanently deleted 30 days after the upload first starts; local originals are retained. Cleanup and retries require this app to be running, online, and signed in, so links can remain accessible longer when it is closed, offline, or authorization fails. Run only one app instance and keep this installation's app data: it contains the records needed to clean up uploaded files. The app retries failed uploads and cleanup; check the Drive error in the settings and reconnect with the same account and OAuth client when necessary. Windows encrypts the saved authorization using the current user's credentials. If you instead use an external OAuth app in Testing mode, Google's refresh tokens expire after seven days and you must reconnect.
+
 ## Development and distribution
 
 The Release x64 `PhotoboothCamera.exe` is copied into `camera` and packaged into `resources/camera`, outside the ASAR. After rebuilding the camera service, replace that copy and rebuild the app. A target machine may need the Microsoft Visual C++ runtime. Run `npm install`, `npm start` for development, or `npm run make` for a Windows installer in `out/make/squirrel.windows/x64`.
