@@ -179,7 +179,7 @@ function OrnamentCanvasNode({
 			shadowEnabled={depth !== "none"}
 			draggable
 			onMouseDown={onSelect}
-			onTap={onSelect}
+			onTouchStart={onSelect}
 			dragBoundFunc={(pos) => ({
 				x: Math.min(
 					Math.max(pos.x, -item.w * 0.5 * scale),
@@ -251,7 +251,7 @@ function TextCanvasNode({
 			rotation={item.rotation}
 			draggable
 			onMouseDown={onSelect}
-			onTap={onSelect}
+			onTouchStart={onSelect}
 			onDblClick={onDoubleClick}
 			onDblTap={onDoubleClick}
 			onDragEnd={(event) =>
@@ -293,7 +293,7 @@ function TextCanvasNode({
 				x={0}
 				y={0}
 				width={item.w}
-				text={item.text || "Double-click to edit"}
+				text={item.text || "Double-click or double-tap to edit"}
 				fontSize={item.fontSize}
 				fontFamily={item.fontFamily}
 				fontStyle={fontStyleStr}
@@ -452,6 +452,9 @@ export function TemplateEditor() {
 	>("all");
 	const [selection, setSelection] = useState<Selection>(null);
 	const [notice, setNotice] = useState("");
+	const [touchscreen, setTouchscreen] = useState(
+		() => window.matchMedia("(any-pointer: coarse)").matches,
+	);
 	const holder = useRef<HTMLDivElement>(null);
 	const textInputRef = useRef<HTMLTextAreaElement>(null);
 	const layerRef = useRef<Konva.Layer>(null);
@@ -472,6 +475,13 @@ export function TemplateEditor() {
 		if (node) nodes.current.set(key, node);
 		else nodes.current.delete(key);
 	};
+
+	useEffect(() => {
+		const media = window.matchMedia("(any-pointer: coarse)");
+		const update = () => setTouchscreen(media.matches);
+		media.addEventListener("change", update);
+		return () => media.removeEventListener("change", update);
+	}, []);
 
 	useEffect(() => {
 		const element = holder.current;
@@ -943,7 +953,7 @@ export function TemplateEditor() {
 			return `Ornament: ${selectedOrnament.w}x${selectedOrnament.h} px · ${selectedOrnament.rotation}°`;
 		}
 		if (selectedText) {
-			return `Text: ${selectedText.fontSize}px · double-click on canvas or edit in the Text panel`;
+			return `Text: ${selectedText.fontSize}px · double-click or double-tap on canvas, or edit in the Text panel`;
 		}
 		return `${template.slots.length} photo(s) · ${ornaments.length} ornament(s) · ${texts.length} text layer(s) (${size.width}x${size.height} px, 4R)`;
 	}, [
@@ -1528,7 +1538,7 @@ export function TemplateEditor() {
 								) : (
 									<div className="text-empty-state">
 										<p className="sidebar-caption">
-											Click a text block on the canvas to edit it, or add a new
+											Select a text block on the canvas to edit it, or add a new
 											text layer above.
 										</p>
 										{texts.length > 0 && (
@@ -1562,6 +1572,14 @@ export function TemplateEditor() {
 						scaleX={scale}
 						scaleY={scale}
 						onMouseDown={(event) => {
+							if (
+								event.target === event.target.getStage() ||
+								event.target.name() === "paper"
+							) {
+								setSelection(null);
+							}
+						}}
+						onTouchStart={(event) => {
 							if (
 								event.target === event.target.getStage() ||
 								event.target.name() === "paper"
@@ -1604,7 +1622,9 @@ export function TemplateEditor() {
 									onMouseDown={() =>
 										setSelection({ kind: "slot", id: slot.id })
 									}
-									onTap={() => setSelection({ kind: "slot", id: slot.id })}
+									onTouchStart={() =>
+										setSelection({ kind: "slot", id: slot.id })
+									}
 									dragBoundFunc={(position) => {
 										const x = Math.min(
 											Math.max(position.x, 0),
@@ -1813,7 +1833,7 @@ export function TemplateEditor() {
 										: undefined
 								}
 								ignoreStroke
-								anchorSize={12}
+								anchorSize={touchscreen ? 24 / scale : 12}
 								anchorCornerRadius={3}
 								borderStroke="#d66b50"
 								anchorStroke="#d66b50"

@@ -17,6 +17,7 @@ import {
 	Usb,
 	Focus,
 	Monitor,
+	Menu,
 	Printer,
 	LayoutTemplate,
 } from "lucide-react";
@@ -491,6 +492,19 @@ function App() {
 								<Monitor size={15} />{" "}
 								{guestOpen ? "Close guest display" : "Open guest display"}
 							</button>
+							<button
+								type="button"
+								className="secondary-button guest-toggle"
+								disabled={guestOpen}
+								onClick={() =>
+									void sessionAction(async () => {
+										setGuestOpen(
+											await window.camera.openPaymentSimulation(sameMonitor),
+										);
+									})
+								}>
+								Test QRIS simulation
+							</button>
 						</div>
 					</section>
 					<aside className="controls">
@@ -812,22 +826,132 @@ function App() {
 }
 
 const guestMode = location.hash === "#guest";
+const paymentSimulationMode = location.hash === "#payment-simulation";
 
-function GuestApp() {
+function GuestApp({ simulation = false }: { simulation?: boolean }) {
+	const [menuOpen, setMenuOpen] = useState(false);
+	const [error, setError] = useState("");
+	const [payment, setPayment] = useState<
+		"loading" | "unpaid" | "paid" | "error"
+	>(simulation ? "loading" : "paid");
+	const [paying, setPaying] = useState(false);
+
+	async function loadPayment() {
+		setError("");
+		setPayment("loading");
+		try {
+			setPayment(
+				(await window.camera.isSimulatedPaymentComplete()) ? "paid" : "unpaid",
+			);
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+			setPayment("error");
+		}
+	}
+
+	async function simulatePayment() {
+		setPaying(true);
+		setError("");
+		try {
+			await window.camera.simulatePayment();
+			setPayment("paid");
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+		} finally {
+			setPaying(false);
+		}
+	}
+
+	useEffect(() => {
+		if (simulation) void loadPayment();
+	}, [simulation]);
+
+	async function returnToAdmin() {
+		setError("");
+		try {
+			await window.camera.returnToAdmin();
+		} catch (cause) {
+			setError(cause instanceof Error ? cause.message : String(cause));
+		}
+	}
+
 	useEffect(() => {
 		const close = (event: KeyboardEvent) => {
-			if (event.key === "Escape") window.close();
+			if (event.key === "Escape") void returnToAdmin();
 		};
 		window.addEventListener("keydown", close);
 		return () => window.removeEventListener("keydown", close);
 	}, []);
 	return (
 		<div className="guest-shell">
-			<LivePreview visible guest />
+			{payment === "paid" ? (
+				<>
+					<LivePreview visible guest />
+					{simulation && (
+						<div className="simulation-banner">
+							SIMULATION ONLY · NO PAYMENT TAKEN · SESSION LIMITS NOT ACTIVE
+						</div>
+					)}
+				</>
+			) : (
+				<div className="simulation-screen">
+					<div className="simulation-card">
+						<span className="simulation-label">QRIS PAYMENT SIMULATION</span>
+						<h1>Test a photobox session</h1>
+						<p>No QR code is generated and no real payment is taken.</p>
+						<p>Test price: Rp20,000</p>
+						<p>
+							Session timers, limits, and session download links are not active.
+						</p>
+						{payment === "loading" && <p role="status">Loading simulation...</p>}
+						{payment === "unpaid" && (
+							<button
+								type="button"
+								disabled={paying}
+								onClick={() => void simulatePayment()}>
+								{paying
+									? "Starting session..."
+									: "Simulate payment & start session"}
+							</button>
+						)}
+						{payment === "error" && (
+							<button type="button" onClick={() => void loadPayment()}>
+								Retry
+							</button>
+						)}
+					</div>
+				</div>
+			)}
+			<div className="guest-menu">
+				<button
+					type="button"
+					className="guest-menu-toggle"
+					aria-label="Guest display menu"
+					aria-expanded={menuOpen}
+					onClick={() => setMenuOpen((open) => !open)}>
+					<Menu size={24} />
+				</button>
+				{menuOpen && (
+					<div className="guest-menu-panel">
+						<button type="button" onClick={() => void returnToAdmin()}>
+							Back to admin
+						</button>
+					</div>
+				)}
+				{error && (
+					<div className="guest-menu-error" role="alert">
+						{error}
+					</div>
+				)}
+			</div>
 		</div>
 	);
 }
 
 createRoot(document.getElementById("root")!).render(
-	guestMode ? <GuestApp /> : <App />,
+	guestMode || paymentSimulationMode ? (
+		<GuestApp simulation={paymentSimulationMode} />
+	) : (
+		<App />
+	),
 );

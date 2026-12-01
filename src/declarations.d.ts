@@ -136,6 +136,10 @@ interface Window {
 		endSession(): Promise<void>;
 		toggleGuest(sameMonitor: boolean): Promise<boolean>;
 		isGuestOpen(): Promise<boolean>;
+		openPaymentSimulation(sameMonitor: boolean): Promise<boolean>;
+		isSimulatedPaymentComplete(): Promise<boolean>;
+		simulatePayment(): Promise<void>;
+		returnToAdmin(): Promise<void>;
 		onGuest(callback: (open: boolean) => void): () => void;
 		onState(callback: (state: Partial<CameraState>) => void): () => void;
 	};

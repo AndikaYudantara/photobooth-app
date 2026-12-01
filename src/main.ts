@@ -20,6 +20,7 @@ import { captureWithRetry } from "./capture-retry.mjs";
 import { createCaptureNamer, timestampName } from "./capture-names.mjs";
 import { findFilter, findLayout } from "./print-options.mjs";
 import { createSessionDirectory } from "./session-folder.mjs";
+import { createPaymentSimulation } from "./payment-simulation.mjs";
 import { DriveSync } from "./drive-sync";
 import { DriveAuth } from "./drive-auth";
 import {
@@ -45,6 +46,7 @@ const execFileAsync = promisify(execFile);
 const captureDir = () => path.join(app.getPath("pictures"), "Photobooth");
 let window: BrowserWindow | undefined;
 let guestWindow: BrowserWindow | undefined;
+let paymentSimulation: ReturnType<typeof createPaymentSimulation> | undefined;
 let child: ChildProcess | undefined;
 let socket: WebSocket | undefined;
 let port = 0;
@@ -903,7 +905,7 @@ function notifyGuest() {
 		window.webContents.send("guest:state", !!guestWindow);
 }
 
-function toggleGuestWindow(sameMonitor = false) {
+function toggleGuestWindow(sameMonitor = false, simulation = false) {
 	if (guestWindow && !guestWindow.isDestroyed()) {
 		guestWindow.close();
 		return false;
@@ -932,12 +934,16 @@ function toggleGuestWindow(sameMonitor = false) {
 		});
 	} else Object.assign(options, { width: 1280, height: 720 });
 	guestWindow = new BrowserWindow(options);
+	paymentSimulation = simulation
+		? createPaymentSimulation(() => state, startSession)
+		: undefined;
 	guestWindow.setMenuBarVisibility(false);
 	guestWindow.on("closed", () => {
 		guestWindow = undefined;
+		paymentSimulation = undefined;
 		notifyGuest();
 	});
-	loadRenderer(guestWindow, "guest");
+	loadRenderer(guestWindow, simulation ? "payment-simulation" : "guest");
 	return true;
 }
 
@@ -1168,6 +1174,56 @@ else {
 			toggleGuestWindow(sameMonitor === true),
 		);
 		ipcMain.handle("guest:is-open", () => !!guestWindow);
+		ipcMain.handle(
+			"guest:open-payment-simulation",
+			(event, sameMonitor: unknown) => {
+				if (
+					!window ||
+					window.isDestroyed() ||
+					event.sender !== window.webContents
+				)
+					throw new Error("Open the simulation from the admin window.");
+				if (guestWindow && !guestWindow.isDestroyed())
+					throw new Error(
+						"Close the guest display before starting the simulation.",
+					);
+				return toggleGuestWindow(sameMonitor === true, true);
+			},
+		);
+		ipcMain.handle("payment-simulation:state", (event) => {
+			if (
+				!guestWindow ||
+				guestWindow.isDestroyed() ||
+				event.sender !== guestWindow.webContents ||
+				!paymentSimulation
+			)
+				throw new Error("The payment simulation is not open.");
+			return paymentSimulation.paid;
+		});
+		ipcMain.handle("payment-simulation:pay", async (event) => {
+			if (
+				!guestWindow ||
+				guestWindow.isDestroyed() ||
+				event.sender !== guestWindow.webContents ||
+				!paymentSimulation
+			)
+				throw new Error("The payment simulation is not open.");
+			await paymentSimulation.pay();
+		});
+		ipcMain.handle("guest:return-to-admin", (event) => {
+			if (
+				!guestWindow ||
+				guestWindow.isDestroyed() ||
+				event.sender !== guestWindow.webContents
+			)
+				throw new Error("The guest display is not open.");
+			if (!window || window.isDestroyed())
+				throw new Error("The admin window is not available.");
+			guestWindow.close();
+			if (window.isMinimized()) window.restore();
+			window.show();
+			window.focus();
+		});
 		createWindow();
 		const driveDataDir = app.getPath("userData");
 		drive = new DriveSync(captureDir(), driveDataDir, new DriveAuth(path.join(driveDataDir, "drive-credentials")), notifyDrive);

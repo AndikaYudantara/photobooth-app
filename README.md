@@ -12,6 +12,14 @@ Select **Focus** to hold the half shutter until focus locks, then take a photo o
 
 Connect the camera's HDMI output to the Mirabox capture device, and connect the Mirabox to the computer. The Live view automatically selects a video device whose name contains `Mirabox`; use the source selector if it has another name. Use the refresh button after connecting or changing the device. Close OBS or any other application using the capture device if Windows cannot open it, and allow camera access in Windows privacy settings. The HDMI preview is separate from the camera's USB control connection and does not record audio.
 
+Select **This monitor** and **Open guest display** to show the guest view borderless and fullscreen on the admin monitor. On a touchscreen, use the menu in the upper-right corner and select **Back to admin** to close the guest display and return to the admin window. The video retains its aspect ratio, so black bars may appear on screens with a different shape.
+
+Touchscreen controls are enlarged throughout the app. For text entry, enable the Windows touch keyboard in Windows settings and set it to appear when no physical keyboard is attached; Windows dialogs and file selection also use the system interface.
+
+## QRIS payment simulation
+
+With the camera connected and no active session, select **This monitor** if desired, then **Test QRIS simulation**. Select **Simulate payment & start session** to create a local session and open the guest preview. This is a button-only test: it does not generate a QR code, contact a payment provider, or take money. Return to admin and end the session before running another test. Photobox session timers, attempt limits, PIN protection, and a session-wide download link are not yet connected; do not use this simulation as an unattended paid booth.
+
 ## Camera settings
 
 When connected, the camera settings panel shows the camera's advertised ISO options, shutter speed, and aperture. ISO and shutter speed can be adjusted when supported by the camera and its current shooting mode. Aperture is read-only because the camera service does not have a tested aperture control. The service may pass through intermediate ISO values and a change can time out; the app refreshes the camera's settings after an error. For shutter speed, use a mode that permits manual adjustment.

@@ -74,6 +74,12 @@ contextBridge.exposeInMainWorld("camera", {
 	toggleGuest: (sameMonitor: boolean) =>
 		ipcRenderer.invoke("guest:toggle", sameMonitor),
 	isGuestOpen: () => ipcRenderer.invoke("guest:is-open"),
+	openPaymentSimulation: (sameMonitor: boolean) =>
+		ipcRenderer.invoke("guest:open-payment-simulation", sameMonitor),
+	isSimulatedPaymentComplete: () =>
+		ipcRenderer.invoke("payment-simulation:state"),
+	simulatePayment: () => ipcRenderer.invoke("payment-simulation:pay"),
+	returnToAdmin: () => ipcRenderer.invoke("guest:return-to-admin"),
 	onGuest: (callback: (open: boolean) => void) => {
 		const listener = (_event: Electron.IpcRendererEvent, open: boolean) =>
 			callback(open);

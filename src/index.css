@@ -1064,6 +1064,8 @@ button:disabled {
 	display: flex;
 	align-items: center;
 	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: 8px;
 	padding: 0 21px 20px;
 }
 .guest-same {
@@ -1172,6 +1174,80 @@ button:disabled {
 	height: auto;
 	aspect-ratio: 16 / 9;
 	background: #000;
+}
+.guest-menu {
+	position: fixed;
+	top: 12px;
+	right: 12px;
+	z-index: 10;
+	display: grid;
+	justify-items: end;
+	gap: 8px;
+}
+.guest-menu-toggle,
+.guest-menu-panel button {
+	min-height: 48px;
+	border: 0;
+	border-radius: 8px;
+	background: rgba(0, 0, 0, 0.8);
+	color: #fff;
+}
+.guest-menu-toggle {
+	display: grid;
+	place-items: center;
+	width: 48px;
+}
+.guest-menu-panel button {
+	padding: 0 20px;
+}
+.guest-menu-error {
+	max-width: min(320px, 90vw);
+	padding: 10px 14px;
+	border-radius: 8px;
+	background: #a0281e;
+	color: #fff;
+}
+.simulation-screen {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	background: #252923;
+	color: #fff;
+}
+.simulation-card {
+	width: min(460px, 100%);
+	padding: 32px;
+	background: #fafaf7;
+	color: #252923;
+	text-align: center;
+}
+.simulation-label {
+	color: #a63d32;
+	font-size: 13px;
+	font-weight: 700;
+}
+.simulation-card p {
+	line-height: 1.5;
+}
+.simulation-card button {
+	min-height: 48px;
+	padding: 0 20px;
+	border: 0;
+	background: #d66b50;
+	color: #fff;
+	font-weight: 700;
+}
+.simulation-banner {
+	position: fixed;
+	bottom: 8px;
+	left: 8px;
+	z-index: 8;
+	padding: 8px;
+	background: rgba(0, 0, 0, 0.8);
+	color: #fff;
+	font-size: 12px;
 }
 .live-stage:before {
 	display: none;
@@ -2018,4 +2094,32 @@ button:disabled {
 	padding: 10px;
 	background: white;
 	color: #222;
+}
+
+@media (any-pointer: coarse) {
+	:is(.app-shell, .guest-shell) button,
+	:is(.app-shell, .guest-shell) select,
+	:is(.app-shell, .guest-shell) input:not([type="hidden"]):not([type="file"]),
+	:is(.app-shell, .guest-shell) textarea,
+	.upload-label {
+		min-width: 44px;
+		min-height: 44px;
+	}
+	:is(.guest-same, .checkbox-inline) {
+		min-height: 44px;
+	}
+	.live-toolbar .icon-button,
+	.prop-stepper-select .icon-button {
+		flex-basis: 44px;
+	}
+	.text-style-bar {
+		flex-wrap: wrap;
+	}
+	.filter-bar {
+		top: 64px;
+	}
+	.gallery-lightbox-bar,
+	.gallery-lightbox-actions {
+		flex-wrap: wrap;
+	}
 }
