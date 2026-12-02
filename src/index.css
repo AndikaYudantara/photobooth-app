@@ -1170,10 +1170,19 @@ button:disabled {
 	display: none;
 }
 .live-preview.guest .live-stage {
-	width: min(100vw, 177.78vh);
-	height: auto;
-	aspect-ratio: 16 / 9;
+	width: 100%;
+	min-width: 0;
+	height: 100%;
+	aspect-ratio: auto;
 	background: #000;
+}
+.live-preview.guest .crop-guide {
+	inset: auto;
+	top: 50%;
+	left: 50%;
+	width: min(100%, 100vh * 16 / 9);
+	aspect-ratio: 16 / 9;
+	transform: translate(-50%, -50%);
 }
 .guest-menu {
 	position: fixed;
@@ -2099,7 +2108,8 @@ button:disabled {
 @media (any-pointer: coarse) {
 	:is(.app-shell, .guest-shell) button,
 	:is(.app-shell, .guest-shell) select,
-	:is(.app-shell, .guest-shell) input:not([type="hidden"]):not([type="file"]),
+	:is(.app-shell, .guest-shell)
+		input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]),
 	:is(.app-shell, .guest-shell) textarea,
 	.upload-label {
 		min-width: 44px;
@@ -2107,6 +2117,13 @@ button:disabled {
 	}
 	:is(.guest-same, .checkbox-inline) {
 		min-height: 44px;
+	}
+	:is(.app-shell, .guest-shell) input[type="checkbox"] {
+		flex: 0 0 18px;
+		width: 18px;
+		height: 18px;
+		min-width: 0;
+		min-height: 0;
 	}
 	.live-toolbar .icon-button,
 	.prop-stepper-select .icon-button {

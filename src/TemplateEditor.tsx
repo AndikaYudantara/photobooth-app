@@ -1833,7 +1833,7 @@ export function TemplateEditor() {
 										: undefined
 								}
 								ignoreStroke
-								anchorSize={touchscreen ? 24 / scale : 12}
+								anchorSize={touchscreen ? 24 : 12}
 								anchorCornerRadius={3}
 								borderStroke="#d66b50"
 								anchorStroke="#d66b50"

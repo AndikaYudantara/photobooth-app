@@ -12,7 +12,7 @@ Select **Focus** to hold the half shutter until focus locks, then take a photo o
 
 Connect the camera's HDMI output to the Mirabox capture device, and connect the Mirabox to the computer. The Live view automatically selects a video device whose name contains `Mirabox`; use the source selector if it has another name. Use the refresh button after connecting or changing the device. Close OBS or any other application using the capture device if Windows cannot open it, and allow camera access in Windows privacy settings. The HDMI preview is separate from the camera's USB control connection and does not record audio.
 
-Select **This monitor** and **Open guest display** to show the guest view borderless and fullscreen on the admin monitor. On a touchscreen, use the menu in the upper-right corner and select **Back to admin** to close the guest display and return to the admin window. The video retains its aspect ratio, so black bars may appear on screens with a different shape.
+Select **This monitor** and **Open guest display** to show the guest view borderless and fullscreen on the admin monitor. The guest interface fills the display, including 1920 × 1200 monitors. On a touchscreen, use the menu in the upper-right corner and select **Back to admin** to close the guest display and return to the admin window. The video and final photo retain their aspect ratios, so black bars may appear on screens with a different shape.
 
 Touchscreen controls are enlarged throughout the app. For text entry, enable the Windows touch keyboard in Windows settings and set it to appear when no physical keyboard is attached; Windows dialogs and file selection also use the system interface.
 

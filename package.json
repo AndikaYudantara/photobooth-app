@@ -50,6 +50,9 @@
     "react-konva": "^19.3.2",
     "ws": "^8.23.0"
   },
+  "overrides": {
+    "tar": "^8.0.5"
+  },
   "allowScripts": {
     "electron-winstaller@5.4.4": true
   }
