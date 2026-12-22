@@ -245,7 +245,7 @@ function TemplatePicker({
 	);
 }
 
-function CaptureOverlay({ camera }: { camera: CameraState | null }) {
+function CaptureOverlay({ camera, kioskSession }: { camera: CameraState | null; kioskSession?: KioskSession }) {
 	const [busy, setBusy] = useState("");
 	const [error, setError] = useState("");
 	const [picking, setPicking] = useState(false);
@@ -303,7 +303,8 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 	const active = (camera?.shots ?? 0) > 0;
 	const reviewing = !!camera?.finalPreview;
 	const disabled =
-		camera?.service !== "ready" || !camera.connected || (!!busy && !active);
+		camera?.service !== "ready" || !camera.connected || (!!busy && !active) ||
+		(!!kioskSession && (kioskSession.phase !== "capture" || kioskSession.captures >= kioskSession.captureLimit));
 	const focusHeld = camera?.focus !== "released";
 	const currentLayout = camera ? resolveLayout(camera.layoutId) : undefined;
 	return (
@@ -335,7 +336,7 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 					<div className="final-actions">
 						<button
 							className="final-retake"
-							disabled={!!busy}
+							disabled={!!busy || (!!kioskSession && kioskSession.phase !== "capture")}
 							onClick={() => void decideFinal("retake")}>
 							<RotateCcw size={16} />
 							{busy === "retake" ? "Retaking..." : "Retake"}
@@ -347,7 +348,7 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 							<Check size={16} />
 							{busy === "save" ? "Saving..." : "Save photo"}
 						</button>
-						{printerAvailable && (
+						{printerAvailable && !kioskSession && (
 							<button
 								className="final-save"
 								disabled={!!busy}
@@ -456,15 +457,17 @@ function CaptureOverlay({ camera }: { camera: CameraState | null }) {
 export function LivePreview({
 	visible,
 	guest = false,
+	kioskSession,
 }: {
 	visible: boolean;
 	guest?: boolean;
+	kioskSession?: KioskSession;
 }) {
 	const video = useRef<HTMLVideoElement>(null);
 	const camera = useCameraState();
 	const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
 	const [selected, setSelected] = useState("");
-	const [status, setStatus] = useState("Looking for capture devices...");
+	const [status, setStatus] = useState("Looking for video sources...");
 	const [refresh, setRefresh] = useState(0);
 	const [streamVersion, setStreamVersion] = useState(0);
 
@@ -497,9 +500,7 @@ export function LivePreview({
 							?.deviceId || ""
 					);
 				});
-				if (!available.length) setStatus("No video capture devices found.");
-				else if (!available.some((device) => /mirabox/i.test(device.label)))
-					setStatus("Select a video capture device.");
+				if (!available.length) setStatus("No video sources found.");
 			} catch (error) {
 				if (!cancelled)
 					setStatus(
@@ -519,6 +520,10 @@ export function LivePreview({
 			navigator.mediaDevices?.removeEventListener("devicechange", changed);
 		};
 	}, [refresh]);
+
+	useEffect(() => {
+		if (!selected && devices.length) setStatus("Select a video source.");
+	}, [selected, devices.length]);
 
 	useEffect(() => {
 		if (!selected) return;
@@ -543,7 +548,7 @@ export function LivePreview({
 				stream = acquired;
 				const track = acquired.getVideoTracks()[0];
 				track.addEventListener("ended", () => {
-					if (!cancelled) setStatus("Capture device disconnected.");
+					if (!cancelled) setStatus("Video source disconnected.");
 				});
 				if (video.current) {
 					video.current.srcObject = acquired;
@@ -571,8 +576,7 @@ export function LivePreview({
 	useEffect(() => {
 		if (!guest) return;
 		const follow = (event: StorageEvent) => {
-			if (event.key === DEVICE_KEY && event.newValue)
-				setSelected(event.newValue);
+			if (event.key === DEVICE_KEY) setSelected(event.newValue || "");
 		};
 		window.addEventListener("storage", follow);
 		return () => window.removeEventListener("storage", follow);
@@ -591,8 +595,10 @@ export function LivePreview({
 						setSelected(event.target.value);
 						if (event.target.value)
 							localStorage.setItem(DEVICE_KEY, event.target.value);
-						if (!event.target.value)
-							setStatus("Select a video capture device.");
+						else {
+							localStorage.removeItem(DEVICE_KEY);
+							setStatus("Select a video source.");
+						}
 					}}>
 					<option value="">Select a device</option>
 					{devices.map((device, index) => (
@@ -618,7 +624,7 @@ export function LivePreview({
 					autoPlay
 					muted
 					playsInline
-					aria-label="Live HDMI preview"
+					aria-label="Live video preview"
 					style={{ filter: findFilter(camera?.filterId ?? "none")?.css }}
 				/>
 				{status && (
@@ -627,7 +633,7 @@ export function LivePreview({
 						<span>{status}</span>
 					</div>
 				)}
-				<CaptureOverlay camera={camera} />
+				<CaptureOverlay camera={camera} kioskSession={kioskSession} />
 			</div>
 		</div>
 	);

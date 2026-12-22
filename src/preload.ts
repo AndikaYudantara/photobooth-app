@@ -2,6 +2,25 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("camera", {
+	getKioskSettings: () => ipcRenderer.invoke("kiosk:settings"),
+	saveKioskSettings: (settings: Pick<KioskSettings, "packages" | "paymentMode">) =>
+		ipcRenderer.invoke("kiosk:save-settings", settings),
+	setKioskPin: (pin: string) => ipcRenderer.invoke("kiosk:set-pin", pin),
+	startKiosk: () => ipcRenderer.invoke("kiosk:start"),
+	resolveKioskPayment: () => ipcRenderer.invoke("kiosk:resolve-payment"),
+	getKioskState: () => ipcRenderer.invoke("kiosk:state"),
+	selectKioskPackage: (id: string) => ipcRenderer.invoke("kiosk:select", id),
+	cancelKioskSimulation: () => ipcRenderer.invoke("kiosk:cancel-simulation"),
+	checkKioskPayment: (regenerate = false) => ipcRenderer.invoke("kiosk:check-payment", regenerate),
+	simulateKioskPayment: () => ipcRenderer.invoke("kiosk:simulate-payment"),
+	startKioskDelivery: () => ipcRenderer.invoke("kiosk:delivery"),
+	finishKioskSession: () => ipcRenderer.invoke("kiosk:finish"),
+	unlockKiosk: (pin: string) => ipcRenderer.invoke("kiosk:unlock", pin),
+	onKioskState: (callback: (state: KioskState) => void) => {
+		const listener = (_event: Electron.IpcRendererEvent, state: KioskState) => callback(state);
+		ipcRenderer.on("kiosk:state", listener);
+		return () => ipcRenderer.removeListener("kiosk:state", listener);
+	},
 	getState: () => ipcRenderer.invoke("camera:state"),
 	command: (
 		action:
@@ -76,6 +95,10 @@ contextBridge.exposeInMainWorld("camera", {
 	isGuestOpen: () => ipcRenderer.invoke("guest:is-open"),
 	openPaymentSimulation: (sameMonitor: boolean) =>
 		ipcRenderer.invoke("guest:open-payment-simulation", sameMonitor),
+	openPayment: (sameMonitor: boolean, amount: number) =>
+		ipcRenderer.invoke("guest:open-payment", sameMonitor, amount),
+	checkPayment: (regenerate = false) => ipcRenderer.invoke("payment:check", regenerate),
+	archivePayment: () => ipcRenderer.invoke("payment:archive"),
 	isSimulatedPaymentComplete: () =>
 		ipcRenderer.invoke("payment-simulation:state"),
 	simulatePayment: () => ipcRenderer.invoke("payment-simulation:pay"),

@@ -35,6 +35,19 @@ test('a concurrent simulated payment cannot start another session', async () => 
   assert.equal(starts, 1);
 });
 
+test('simulation starts without a connected camera or ready camera service', async () => {
+  for (const service of ['ready', 'starting']) {
+    const sessions = [];
+    const simulation = createPaymentSimulation(
+      () => ({ service, connected: false, sessionName: '' }),
+      async (name) => sessions.push(name),
+    );
+    await simulation.pay();
+    assert.equal(simulation.paid, true);
+    assert.deepEqual(sessions, ['Photobox simulation']);
+  }
+});
+
 test('failed setup stays unpaid and can be retried', async () => {
   let state = { service: 'ready', connected: true, sessionName: 'Existing' };
   let fail = true;
@@ -46,8 +59,6 @@ test('failed setup stays unpaid and can be retried', async () => {
   );
   await assert.rejects(simulation.pay(), /End the current session/);
   state = { service: 'ready', connected: false, sessionName: '' };
-  await assert.rejects(simulation.pay(), /Connect the camera/);
-  state = { service: 'ready', connected: true, sessionName: '' };
   await assert.rejects(simulation.pay(), /Cannot create session/);
   assert.equal(simulation.paid, false);
   fail = false;

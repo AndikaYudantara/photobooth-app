@@ -4,10 +4,12 @@ import {
   advancePhotoboxSession,
   beginPhotoboxCapture,
   beginPhotoboxPrint,
+  beginPhotoboxSave,
   createPhotoboxSession,
   discardPhotoboxReview,
   finishPhotoboxCapture,
   finishPhotoboxPrint,
+  finishPhotoboxSave,
   savePhotoboxReview,
   startPhotoboxDelivery,
 } from '../src/photobox-session.mjs';
@@ -88,4 +90,34 @@ test('invalid settings and operations are rejected', () => {
   assert.throws(() => finishPhotoboxCapture(state, 0, true), /No capture/);
   assert.throws(() => beginPhotoboxPrint(state, 0), /Printing time/);
   assert.throws(() => savePhotoboxReview(state, 0), /No photo/);
+});
+
+test('a started save can finish after the deadline and zero prints are enforced', () => {
+  let state = createPhotoboxSession({ ...settings, printLimit: 0 }, 0);
+  state = beginPhotoboxCapture(state, 1);
+  state = finishPhotoboxCapture(state, 2, true);
+  state = beginPhotoboxSave(state, 599999);
+  assert.notEqual(advancePhotoboxSession(state, 610000).phase, 'ended');
+  state = finishPhotoboxSave(state, 610000, true);
+  assert.equal(state.captures, 1);
+  assert.equal(state.phase, 'ended');
+  const delivery = startPhotoboxDelivery(
+    createPhotoboxSession({ ...settings, printLimit: 0 }, 0),
+    0,
+  );
+  assert.throws(() => beginPhotoboxPrint(delivery, 1), /limit/);
+});
+
+test('failed saves can retry, and successful saves enforce the photo limit', () => {
+  let state = createPhotoboxSession({ ...settings, captureLimit: 1 }, 0);
+  state = beginPhotoboxCapture(state, 1);
+  state = finishPhotoboxCapture(state, 2, true);
+  state = beginPhotoboxSave(state, 3);
+  assert.throws(() => beginPhotoboxSave(state, 4), /waiting/);
+  state = finishPhotoboxSave(state, 5, false);
+  assert.equal(state.captures, 0);
+  state = beginPhotoboxSave(state, 6);
+  state = finishPhotoboxSave(state, 7, true);
+  assert.equal(state.captures, 1);
+  assert.throws(() => beginPhotoboxCapture(state, 8), /limit/);
 });

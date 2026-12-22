@@ -16,7 +16,7 @@ export function createPhotoboxSession(settings, now) {
   return {
     phase: 'capture',
     captureLimit: positiveInteger(settings.captureLimit, 'Capture limit'),
-    printLimit: positiveInteger(settings.printLimit, 'Print limit'),
+    printLimit: nonnegativeInteger(settings.printLimit, 'Print limit'),
     captureDeadline: now + captureSeconds * 1000,
     deliverySeconds,
     deliveryDeadline: null,
@@ -25,7 +25,14 @@ export function createPhotoboxSession(settings, now) {
     capturing: false,
     reviewing: false,
     printing: false,
+    saving: false,
   };
+}
+
+function nonnegativeInteger(value, name) {
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new Error(`${name} must be a non-negative whole number.`);
+  return value;
 }
 
 function enterDelivery(session, start) {
@@ -46,7 +53,8 @@ export function advancePhotoboxSession(session, now) {
   if (
     session.phase === 'delivery' &&
     now >= session.deliveryDeadline &&
-    !session.printing
+    !session.printing &&
+    !session.saving
   )
     session = { ...session, phase: 'ended' };
   return session;
@@ -85,6 +93,26 @@ export function savePhotoboxReview(session, now) {
   )
     throw new Error('No photo is waiting to be saved.');
   return { ...session, reviewing: false, captures: session.captures + 1 };
+}
+
+export function beginPhotoboxSave(session, now) {
+  session = advancePhotoboxSession(session, now);
+  if (
+    (session.phase !== 'capture' && session.phase !== 'delivery') ||
+    !session.reviewing ||
+    session.saving ||
+    session.printing
+  )
+    throw new Error('No photo is waiting to be saved.');
+  return { ...session, saving: true };
+}
+
+export function finishPhotoboxSave(session, now, succeeded) {
+  if (!session.saving) throw new Error('No photo is being saved.');
+  session = { ...session, saving: false };
+  if (succeeded)
+    session = { ...session, reviewing: false, captures: session.captures + 1 };
+  return advancePhotoboxSession(session, now);
 }
 
 export function startPhotoboxDelivery(session, now) {

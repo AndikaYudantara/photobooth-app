@@ -12,6 +12,166 @@
 body {
 	margin: 0;
 }
+.kiosk-settings-page {
+	max-width: 1100px;
+	margin: auto;
+	padding: 28px;
+}
+.kiosk-settings-header, .kiosk-settings-row, .kiosk-settings-actions {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+.kiosk-settings-section {
+	background: #fff;
+	padding: 20px;
+	margin: 18px 0;
+	border: 1px solid #dfe2d9;
+}
+.kiosk-settings-page label, .kiosk-package-editor label {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	font-weight: 600;
+}
+.kiosk-settings-page input, .kiosk-settings-page select, .kiosk-modal input {
+	font: inherit;
+	min-height: 44px;
+	padding: 8px;
+	border: 1px solid #b5c1b0;
+}
+.kiosk-settings-page button:not(.secondary-button), .kiosk-modal button {
+	min-height: 44px;
+	padding: 8px 18px;
+	border: 0;
+	background: #d66b50;
+	color: white;
+	font-weight: 700;
+}
+.kiosk-package-editor {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+	gap: 12px;
+	margin: 16px 0;
+	padding: 16px;
+	border: 1px solid #dfe2d9;
+}
+.kiosk-settings-message { color: #a63d32; font-weight: 700; }
+.kiosk-shell {
+	position: fixed;
+	inset: 0;
+	overflow: auto;
+	background: #252923;
+	color: #fff;
+}
+.kiosk-center {
+	min-height: 100%;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 18px;
+	padding: 72px 28px;
+	text-align: center;
+}
+.kiosk-center h1 { font-size: clamp(32px, 4vw, 56px); margin: 0; }
+.kiosk-eyebrow { color: #e7b5a3; font-weight: 700; letter-spacing: 0.12em; }
+.kiosk-package-grid {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 18px;
+	max-width: 1100px;
+}
+.kiosk-package {
+	min-width: 230px;
+	max-width: 320px;
+	padding: 26px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	background: #fafaf7;
+	color: #252923;
+	border: 3px solid transparent;
+}
+.kiosk-package:focus, .kiosk-package:hover { border-color: #d66b50; }
+.kiosk-package strong { font-size: 24px; }
+.kiosk-price { color: #a63d32; font-size: 28px; font-weight: 700; }
+.kiosk-simulation { color: #ffd3a6; font-weight: 700; }
+.kiosk-primary, .kiosk-secondary, .kiosk-session-bar button {
+	min-height: 48px;
+	padding: 10px 20px;
+	border: 0;
+	background: #d66b50;
+	color: white;
+	font-weight: 700;
+}
+.kiosk-secondary { background: #505a4c; }
+.kiosk-admin-button {
+	position: fixed;
+	z-index: 20;
+	top: 12px;
+	right: 12px;
+	min-height: 44px;
+	padding: 8px 16px;
+	border: 1px solid #fff;
+	background: #252923;
+	color: #fff;
+}
+.kiosk-session-bar {
+	position: fixed;
+	z-index: 10;
+	top: 0;
+	left: 0;
+	right: 90px;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px;
+	padding: 8px;
+	background: rgba(0, 0, 0, 0.8);
+}
+.kiosk-gallery {
+	position: fixed;
+	inset: 0;
+	overflow: auto;
+	padding: 80px 20px 20px;
+	background: #f4f3ef;
+	color: #252923;
+}
+.kiosk-gallery .gallery-lightbox {
+	z-index: 8;
+	padding-top: 70px;
+}
+.kiosk-error {
+	position: fixed;
+	z-index: 25;
+	bottom: 12px;
+	left: 50%;
+	transform: translateX(-50%);
+	padding: 12px 18px;
+	background: #a63d32;
+	color: white;
+}
+.kiosk-modal {
+	position: fixed;
+	inset: 0;
+	z-index: 30;
+	display: grid;
+	place-items: center;
+	padding: 20px;
+	background: rgba(0, 0, 0, 0.85);
+}
+.kiosk-modal-card {
+	width: min(420px, 100%);
+	display: grid;
+	gap: 14px;
+	padding: 28px;
+	background: #fafaf7;
+	color: #252923;
+}
+.kiosk-modal-actions { display: flex; gap: 10px; }
 button {
 	font: inherit;
 	cursor: pointer;

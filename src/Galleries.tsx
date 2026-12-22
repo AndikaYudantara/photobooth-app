@@ -34,6 +34,7 @@ export function Galleries({
 	lastFile,
 	printerAvailable,
 	onError,
+	guest = false,
 }: {
 	visible: boolean;
 	sessionName: string;
@@ -41,6 +42,7 @@ export function Galleries({
 	lastFile: string;
 	printerAvailable: boolean;
 	onError?: (message: string) => void;
+	guest?: boolean;
 }) {
 	const [items, setItems] = useState<GalleryItem[]>([]);
 	const [loading, setLoading] = useState(false);
@@ -179,18 +181,20 @@ export function Galleries({
 						onClick={() => setRefreshTick((value) => value + 1)}>
 						<RefreshCw size={16} />
 					</button>
-					<button
-						type="button"
-						className="icon-button"
-						title="Open photos folder"
-						aria-label="Open photos folder"
-						onClick={() => {
-							void window.camera.openFolder().then((err) => {
-								if (err) setError(err);
-							});
-						}}>
-						<FolderOpen size={16} />
-					</button>
+					{!guest && (
+						<button
+							type="button"
+							className="icon-button"
+							title="Open photos folder"
+							aria-label="Open photos folder"
+							onClick={() => {
+								void window.camera.openFolder().then((err) => {
+									if (err) setError(err);
+								});
+							}}>
+							<FolderOpen size={16} />
+						</button>
+					)}
 				</div>
 			</div>
 
@@ -275,15 +279,17 @@ export function Galleries({
 								onClick={() => void printPhoto(activeItem.path)}>
 								<Printer size={16} /> {printing ? "Printing..." : "Print"}
 							</button>
-							<button
-								type="button"
-								className="gallery-lightbox-btn"
-								title="Show in folder"
-								onClick={() =>
-									void window.camera.showInFolder(activeItem.path)
-								}>
-								<FolderOpen size={16} /> Show in folder
-							</button>
+							{!guest && (
+								<button
+									type="button"
+									className="gallery-lightbox-btn"
+									title="Show in folder"
+									onClick={() =>
+										void window.camera.showInFolder(activeItem.path)
+									}>
+									<FolderOpen size={16} /> Show in folder
+								</button>
+							)}
 							<button
 								type="button"
 								className="gallery-lightbox-close"

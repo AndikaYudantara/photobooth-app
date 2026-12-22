@@ -18,8 +18,6 @@ export function createPaymentSimulation(getState, startSession) {
           throw new Error(
             'End the current session before starting the simulation.',
           );
-        if (state.service !== 'ready' || !state.connected)
-          throw new Error('Connect the camera before starting the simulation.');
         await startSession('Photobox simulation');
         paid = true;
       } finally {

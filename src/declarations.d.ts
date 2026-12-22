@@ -89,8 +89,70 @@ interface DriveState {
 	photo: DrivePhotoStatus;
 }
 
+interface QrisPaymentState {
+	status: "pending" | "paid" | "expired" | "failed" | "refunded";
+	amount?: number;
+	reference?: string;
+	qrContent?: string;
+	environment?: "test" | "live";
+}
+
+interface PhotoboothPackage {
+	id: string;
+	name: string;
+	price: number;
+	captureLimit: number;
+	printLimit: number;
+	captureSeconds: number;
+	deliverySeconds: number;
+}
+
+interface KioskSettings {
+	packages: PhotoboothPackage[];
+	paymentMode: "simulation" | "qris";
+	pinConfigured: boolean;
+	keyEnvironment: "test" | "live" | "missing";
+}
+
+interface KioskSession {
+	phase: "capture" | "delivery" | "ended";
+	captureLimit: number;
+	printLimit: number;
+	captureDeadline: number;
+	deliveryDeadline: number | null;
+	captures: number;
+	prints: number;
+	capturing: boolean;
+	reviewing: boolean;
+	printing: boolean;
+	saving: boolean;
+}
+
+interface KioskState {
+	stage: "select" | "payment" | "session";
+	packages: PhotoboothPackage[];
+	paymentMode: "simulation" | "qris";
+	selected: PhotoboothPackage | null;
+	session: KioskSession | null;
+	error: string;
+}
+
 interface Window {
 	camera: {
+		getKioskSettings(): Promise<KioskSettings>;
+		saveKioskSettings(settings: Pick<KioskSettings, "packages" | "paymentMode">): Promise<void>;
+		setKioskPin(pin: string): Promise<void>;
+		startKiosk(): Promise<void>;
+		resolveKioskPayment(): Promise<void>;
+		getKioskState(): Promise<KioskState>;
+		selectKioskPackage(id: string): Promise<void>;
+		cancelKioskSimulation(): Promise<void>;
+		checkKioskPayment(regenerate?: boolean): Promise<QrisPaymentState>;
+		simulateKioskPayment(): Promise<void>;
+		startKioskDelivery(): Promise<void>;
+		finishKioskSession(): Promise<void>;
+		unlockKiosk(pin: string): Promise<void>;
+		onKioskState(callback: (state: KioskState) => void): () => void;
 		getState(): Promise<CameraState>;
 		command(
 			action:
@@ -137,6 +199,9 @@ interface Window {
 		toggleGuest(sameMonitor: boolean): Promise<boolean>;
 		isGuestOpen(): Promise<boolean>;
 		openPaymentSimulation(sameMonitor: boolean): Promise<boolean>;
+		openPayment(sameMonitor: boolean, amount: number): Promise<boolean>;
+		checkPayment(regenerate?: boolean): Promise<QrisPaymentState>;
+		archivePayment(): Promise<string>;
 		isSimulatedPaymentComplete(): Promise<boolean>;
 		simulatePayment(): Promise<void>;
 		returnToAdmin(): Promise<void>;
