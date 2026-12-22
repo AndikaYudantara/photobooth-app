@@ -22,7 +22,6 @@ import { captureWithRetry } from "./capture-retry.mjs";
 import { createCaptureNamer, timestampName } from "./capture-names.mjs";
 import { findFilter, findLayout } from "./print-options.mjs";
 import { createSessionDirectory } from "./session-folder.mjs";
-import { createPaymentSimulation } from "./payment-simulation.mjs";
 import { createDoitPayment } from "./doit-payment.mjs";
 import { createKioskConfig, validatePackages } from "./kiosk-config.mjs";
 import {
@@ -56,10 +55,6 @@ const execFileAsync = promisify(execFile);
 const captureDir = () => path.join(app.getPath("pictures"), "Photobooth");
 let window: BrowserWindow | undefined;
 let guestWindow: BrowserWindow | undefined;
-let paymentSimulation: ReturnType<typeof createPaymentSimulation> | undefined;
-let doitPayment: ReturnType<typeof createDoitPayment>;
-let paidGuest = false;
-let openingPayment = false;
 let startingSession = false;
 let kioskConfig: ReturnType<typeof createKioskConfig>;
 let kioskPayment: ReturnType<typeof createDoitPayment>;
@@ -862,8 +857,6 @@ function endSession() {
 		preview: "",
 		message: "Session ended",
 	});
-	doitPayment?.end();
-	if (paidGuest) guestWindow?.close();
 }
 
 const kioskOrderPath = () => path.join(app.getPath("userData"), "kiosk-order.json");
@@ -1087,7 +1080,7 @@ function notifyGuest() {
 		window.webContents.send("guest:state", !!guestWindow);
 }
 
-function toggleGuestWindow(sameMonitor = false, simulation = false, payment = false) {
+function toggleGuestWindow(sameMonitor = false) {
 	if (guestWindow && !guestWindow.isDestroyed()) {
 		guestWindow.close();
 		return false;
@@ -1116,18 +1109,12 @@ function toggleGuestWindow(sameMonitor = false, simulation = false, payment = fa
 		});
 	} else Object.assign(options, { width: 1280, height: 720 });
 	guestWindow = new BrowserWindow(options);
-	paidGuest = payment;
-	paymentSimulation = simulation
-		? createPaymentSimulation(() => state, startSession)
-		: undefined;
 	guestWindow.setMenuBarVisibility(false);
 	guestWindow.on("closed", () => {
 		guestWindow = undefined;
-		paymentSimulation = undefined;
-		paidGuest = false;
 		notifyGuest();
 	});
-	loadRenderer(guestWindow, payment ? "payment" : simulation ? "payment-simulation" : "guest");
+	loadRenderer(guestWindow, "guest");
 	return true;
 }
 
@@ -1156,13 +1143,6 @@ else {
 			? path.join(app.getPath("userData"), ".env")
 			: path.join(app.getAppPath(), ".env");
 		if (existsSync(envFile)) process.loadEnvFile(envFile);
-		doitPayment = createDoitPayment({
-			file: path.join(app.getPath("userData"), "doit-payment.json"),
-			apiKey: () => process.env.DOIT_API_KEY,
-			getState: () => state,
-			startSession,
-			canStart: () => paidGuest && !!guestWindow && !guestWindow.isDestroyed(),
-		});
 		kioskConfig = createKioskConfig(path.join(app.getPath("userData"), "kiosk-settings.json"));
 		kioskPayment = createDoitPayment({
 			file: path.join(app.getPath("userData"), "kiosk-payment.json"),
@@ -1174,10 +1154,6 @@ else {
 		const requireAdmin = (event: Electron.IpcMainInvokeEvent) => {
 			if (!window || window.isDestroyed() || event.sender !== window.webContents)
 				throw new Error("This action is only available to the operator.");
-		};
-		const requirePaidGuest = (event: Electron.IpcMainInvokeEvent) => {
-			if (paidGuest && event.sender === guestWindow?.webContents && !doitPayment.active)
-				throw new Error("Payment is required before using the photobooth.");
 		};
 		ipcMain.handle("kiosk:settings", async (event) => {
 			requireAdmin(event);
@@ -1209,7 +1185,7 @@ else {
 		});
 		ipcMain.handle("kiosk:start", async (event) => {
 			requireAdmin(event);
-			if (kioskBusy || openingPayment) throw new Error("Photobooth mode is already starting.");
+			if (kioskBusy) throw new Error("Photobooth mode is already starting.");
 			if (guestWindow && !guestWindow.isDestroyed()) throw new Error("Close the guest display first.");
 			if (state.sessionName || busy || sequence || pendingFinal || printing || savingFinal || startingSession)
 				throw new Error("End the current session and finish camera operations first.");
@@ -1385,7 +1361,6 @@ else {
 			return endSession();
 		});
 		ipcMain.handle("camera:command", (event, action: string) => {
-			requirePaidGuest(event);
 			if (
 				![
 					"connect",
@@ -1472,7 +1447,6 @@ else {
 			});
 		});
 		ipcMain.handle("camera:retake-final", (event) => {
-			requirePaidGuest(event);
 			if (kioskGuest(event)) {
 				kioskSession = discardPhotoboxReview(requireKioskSession(), Date.now());
 				return kioskCapture(retakeFinal);
@@ -1597,72 +1571,9 @@ else {
 		});
 		ipcMain.handle("guest:toggle", (event, sameMonitor: unknown) => {
 			requireAdmin(event);
-			if (openingPayment) throw new Error("QRIS checkout is opening.");
 			return toggleGuestWindow(sameMonitor === true);
 		});
 		ipcMain.handle("guest:is-open", () => !!guestWindow);
-		ipcMain.handle("guest:open-payment", async (event, sameMonitor: unknown, amount: unknown) => {
-			requireAdmin(event);
-			if (guestWindow && !guestWindow.isDestroyed())
-				throw new Error("Close the guest display before opening checkout.");
-			if (typeof amount !== "number") throw new Error("Enter a positive whole-rupiah price.");
-			if (openingPayment) throw new Error("QRIS checkout is already opening.");
-			openingPayment = true;
-			try {
-				await doitPayment.prepare(amount);
-				return toggleGuestWindow(sameMonitor === true, false, true);
-			} finally {
-				openingPayment = false;
-			}
-		});
-		ipcMain.handle("payment:archive", (event) => {
-			requireAdmin(event);
-			if (guestWindow && !guestWindow.isDestroyed())
-				throw new Error("Close the guest display first.");
-			return doitPayment.archive();
-		});
-		ipcMain.handle("payment:check", (event, regenerate: unknown) => {
-			if (!paidGuest || event.sender !== guestWindow?.webContents)
-				throw new Error("QRIS checkout is not open.");
-			return doitPayment.check(regenerate === true);
-		});
-		ipcMain.handle(
-			"guest:open-payment-simulation",
-			(event, sameMonitor: unknown) => {
-				if (openingPayment) throw new Error("QRIS checkout is opening.");
-				if (
-					!window ||
-					window.isDestroyed() ||
-					event.sender !== window.webContents
-				)
-					throw new Error("Open the simulation from the admin window.");
-				if (guestWindow && !guestWindow.isDestroyed())
-					throw new Error(
-						"Close the guest display before starting the simulation.",
-					);
-				return toggleGuestWindow(sameMonitor === true, true);
-			},
-		);
-		ipcMain.handle("payment-simulation:state", (event) => {
-			if (
-				!guestWindow ||
-				guestWindow.isDestroyed() ||
-				event.sender !== guestWindow.webContents ||
-				!paymentSimulation
-			)
-				throw new Error("The payment simulation is not open.");
-			return paymentSimulation.paid;
-		});
-		ipcMain.handle("payment-simulation:pay", async (event) => {
-			if (
-				!guestWindow ||
-				guestWindow.isDestroyed() ||
-				event.sender !== guestWindow.webContents ||
-				!paymentSimulation
-			)
-				throw new Error("The payment simulation is not open.");
-			await paymentSimulation.pay();
-		});
 		ipcMain.handle("guest:return-to-admin", (event) => {
 			if (
 				!guestWindow ||
@@ -1672,8 +1583,6 @@ else {
 				throw new Error("The guest display is not open.");
 			if (kioskRunning)
 				throw new Error("Enter the admin PIN to leave photobooth mode.");
-			if (paidGuest)
-				throw new Error("Close the QRIS display from the operator window.");
 			if (!window || window.isDestroyed())
 				throw new Error("The admin window is not available.");
 			guestWindow.close();

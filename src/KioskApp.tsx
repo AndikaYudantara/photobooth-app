@@ -25,6 +25,7 @@ export function KioskApp() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [finishConfirmOpen, setFinishConfirmOpen] = useState(false);
   const [pin, setPin] = useState('');
   const [now, setNow] = useState(Date.now());
   const { available: printerAvailable } = usePrinters();
@@ -74,6 +75,15 @@ export function KioskApp() {
       clearTimeout(timer);
     };
   }, [state?.stage, state?.paymentMode, state?.selected?.id]);
+
+  useEffect(() => {
+    setFinishConfirmOpen(false);
+  }, [
+    state?.stage,
+    state?.session?.phase,
+    state?.session?.reviewing,
+    state?.session?.capturing,
+  ]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -279,12 +289,7 @@ export function KioskApp() {
               <button
                 type="button"
                 disabled={busy || session.printing || session.saving}
-                onClick={() => {
-                  if (
-                    confirm('End this session and return to package selection?')
-                  )
-                    void run(() => window.camera.finishKioskSession());
-                }}
+                onClick={() => setFinishConfirmOpen(true)}
               >
                 Done
               </button>
@@ -308,6 +313,61 @@ export function KioskApp() {
           {error || state?.error}
         </div>
       )}
+      {finishConfirmOpen &&
+        state?.stage === 'session' &&
+        session?.phase === 'delivery' &&
+        !reviewing && (
+          <div
+            className="kiosk-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="finish-session-title"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setFinishConfirmOpen(false);
+              if (event.key === 'Tab') {
+                const buttons =
+                  event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                    'button:not(:disabled)',
+                  );
+                if (!buttons.length) return;
+                if (event.shiftKey && document.activeElement === buttons[0]) {
+                  event.preventDefault();
+                  buttons[buttons.length - 1].focus();
+                } else if (
+                  !event.shiftKey &&
+                  document.activeElement === buttons[buttons.length - 1]
+                ) {
+                  event.preventDefault();
+                  buttons[0].focus();
+                }
+              }
+            }}
+          >
+            <div className="kiosk-modal-card">
+              <h2 id="finish-session-title">End this session?</h2>
+              <p>Return to package selection?</p>
+              <div className="kiosk-modal-actions">
+                <button
+                  type="button"
+                  disabled={busy || session.printing || session.saving}
+                  onClick={() => {
+                    setFinishConfirmOpen(false);
+                    void run(() => window.camera.finishKioskSession());
+                  }}
+                >
+                  End session
+                </button>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => setFinishConfirmOpen(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       {adminOpen && (
         <div
           className="kiosk-modal"

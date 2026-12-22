@@ -31,7 +31,6 @@ import { composeLayout } from "./compose";
 import { LAYOUTS } from "./print-options.mjs";
 import { usePrinters } from "./usePrinters";
 import { useDrive } from "./useDrive";
-import { QRCodeSVG } from "qrcode.react";
 import { KioskSettings } from "./KioskSettings";
 import { KioskApp } from "./KioskApp";
 
@@ -62,7 +61,6 @@ function App() {
 	const [failed, setFailed] = useState(false);
 	const [guestOpen, setGuestOpen] = useState(false);
 	const [sameMonitor, setSameMonitor] = useState(false);
-	const [paymentAmount, setPaymentAmount] = useState("20000");
 	const [sessionInput, setSessionInput] = useState("");
 	const [templates, setTemplates] = useState<Template[]>(loadTemplates);
 	const { printers, available: printerAvailable } = usePrinters();
@@ -490,40 +488,6 @@ function App() {
 								<Monitor size={15} />{" "}
 								{guestOpen ? "Close guest display" : "Open guest display"}
 							</button>
-							<button
-								type="button"
-								className="secondary-button guest-toggle"
-								disabled={guestOpen}
-								onClick={() => void sessionAction(async () => {
-									setGuestOpen(await window.camera.openPayment(sameMonitor, Number(paymentAmount)));
-								})}>
-								Open QRIS checkout
-							</button>
-							<label className="guest-same">
-								Price (Rp)
-								<input type="number" min="1" step="1" value={paymentAmount}
-									onChange={(event) => setPaymentAmount(event.target.value)} />
-							</label>
-							<button type="button" className="secondary-button guest-toggle" disabled={guestOpen}
-								onClick={() => {
-									if (confirm("Archive the expired, failed, refunded, or unconfirmed checkout? An unconfirmed request may still have created a payment. Check the Doit portal first and handle any late payment or refund manually."))
-										void sessionAction(async () => { await window.camera.archivePayment(); });
-								}}>
-								Archive resolved checkout
-							</button>
-							<button
-								type="button"
-								className="secondary-button guest-toggle"
-								disabled={guestOpen}
-								onClick={() =>
-									void sessionAction(async () => {
-										setGuestOpen(
-											await window.camera.openPaymentSimulation(sameMonitor),
-										);
-									})
-								}>
-								Test QRIS simulation
-							</button>
 						</div>
 					</section>
 					<aside className="controls">
@@ -845,84 +809,11 @@ function App() {
 }
 
 const guestMode = location.hash === "#guest";
-const paymentSimulationMode = location.hash === "#payment-simulation";
-const paymentMode = location.hash === "#payment";
 const kioskMode = location.hash === "#kiosk";
 
-function GuestApp({ simulation = false, qris = false }: { simulation?: boolean; qris?: boolean }) {
+function GuestApp() {
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [error, setError] = useState("");
-	const [payment, setPayment] = useState<
-		"loading" | "unpaid" | "paid" | "error"
-	>(simulation || qris ? "loading" : "paid");
-	const [paying, setPaying] = useState(false);
-	const [invoice, setInvoice] = useState<QrisPaymentState | null>(null);
-
-	async function loadPayment() {
-		setError("");
-		setPayment("loading");
-		try {
-			setPayment(
-				(await window.camera.isSimulatedPaymentComplete()) ? "paid" : "unpaid",
-			);
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-			setPayment("error");
-		}
-	}
-
-	async function simulatePayment() {
-		setPaying(true);
-		setError("");
-		try {
-			await window.camera.simulatePayment();
-			setPayment("paid");
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-		} finally {
-			setPaying(false);
-		}
-	}
-
-	useEffect(() => {
-		if (simulation) void loadPayment();
-	}, [simulation]);
-
-	useEffect(() => {
-		if (!qris || payment === "paid") return;
-		let cancelled = false;
-		let timer: ReturnType<typeof setTimeout>;
-		async function check() {
-			try {
-				const result = await window.camera.checkPayment();
-				if (cancelled) return;
-				setInvoice(result);
-				setError("");
-				setPayment(result.status === "paid" ? "paid" : "unpaid");
-			} catch (cause) {
-				if (cancelled) return;
-				setError(cause instanceof Error ? cause.message : String(cause));
-				setPayment("error");
-			}
-			if (!cancelled) timer = setTimeout(() => void check(), 10000);
-		}
-		void check();
-		return () => { cancelled = true; clearTimeout(timer); };
-	}, [qris, payment === "paid"]);
-
-	async function regenerateQr() {
-		setPaying(true);
-		try {
-			const result = await window.camera.checkPayment(true);
-			setInvoice(result);
-			setError("");
-			if (result.status === "paid") setPayment("paid");
-		} catch (cause) {
-			setError(cause instanceof Error ? cause.message : String(cause));
-		} finally {
-			setPaying(false);
-		}
-	}
 
 	async function returnToAdmin() {
 		setError("");
@@ -934,92 +825,37 @@ function GuestApp({ simulation = false, qris = false }: { simulation?: boolean; 
 	}
 
 	useEffect(() => {
-		if (qris) return;
 		const close = (event: KeyboardEvent) => {
 			if (event.key === "Escape") void returnToAdmin();
 		};
 		window.addEventListener("keydown", close);
 		return () => window.removeEventListener("keydown", close);
-	}, [qris]);
+	}, []);
 	return (
 		<div className="guest-shell">
-			{payment === "paid" ? (
-				<>
-					<LivePreview visible guest />
-					{simulation && (
-						<div className="simulation-banner">
-							SIMULATION ONLY · NO PAYMENT TAKEN · SESSION LIMITS NOT ACTIVE
-						</div>
-					)}
-				</>
-			) : qris ? (
-				<div className="simulation-screen">
-					<div className="simulation-card">
-						<span className="simulation-label">{invoice?.environment === "test" ? "SANDBOX · " : ""}QRIS PAYMENT</span>
-						<h1>Pay to start</h1>
-						{invoice?.amount && <p>Rp{invoice.amount.toLocaleString("id-ID")}</p>}
-						{invoice?.status === "pending" && invoice.qrContent && <QRCodeSVG value={invoice.qrContent} size={240} marginSize={2} />}
-						{invoice?.status === "pending" && <p>Scan with your banking or e-wallet app. Waiting for payment confirmation...</p>}
-						{invoice?.status === "pending" && !invoice.qrContent && <button type="button" disabled={paying} onClick={() => void regenerateQr()}>Generate a new QR</button>}
-						{invoice && !["pending", "paid"].includes(invoice.status) && <p>Payment {invoice.status}. Please ask the operator for help.</p>}
-						{!invoice && !error && <p role="status">Preparing payment...</p>}
-						{error && <p role="alert">{error} Retrying automatically. Please ask the operator for help if this continues.</p>}
-						{invoice?.reference && <small>Reference: {invoice.reference}</small>}
+			<LivePreview visible guest />
+			<div className="guest-menu">
+				<button
+					type="button"
+					className="guest-menu-toggle"
+					aria-label="Guest display menu"
+					aria-expanded={menuOpen}
+					onClick={() => setMenuOpen((open) => !open)}>
+					<Menu size={24} />
+				</button>
+				{menuOpen && (
+					<div className="guest-menu-panel">
+						<button type="button" onClick={() => void returnToAdmin()}>
+							Back to admin
+						</button>
 					</div>
-				</div>
-			) : (
-				<div className="simulation-screen">
-					<div className="simulation-card">
-						<span className="simulation-label">QRIS PAYMENT SIMULATION</span>
-						<h1>Test a photobox session</h1>
-						<p>No QR code is generated and no real payment is taken.</p>
-						<p>Test price: Rp20,000</p>
-						<p>
-							Session timers, limits, and session download links are not active.
-						</p>
-						{payment === "loading" && <p role="status">Loading simulation...</p>}
-						{payment === "unpaid" && (
-							<button
-								type="button"
-								disabled={paying}
-								onClick={() => void simulatePayment()}>
-								{paying
-									? "Starting session..."
-									: "Simulate payment & start session"}
-							</button>
-						)}
-						{payment === "error" && (
-							<button type="button" onClick={() => void loadPayment()}>
-								Retry
-							</button>
-						)}
+				)}
+				{error && (
+					<div className="guest-menu-error" role="alert">
+						{error}
 					</div>
-				</div>
-			)}
-			{!qris && (
-				<div className="guest-menu">
-					<button
-						type="button"
-						className="guest-menu-toggle"
-						aria-label="Guest display menu"
-						aria-expanded={menuOpen}
-						onClick={() => setMenuOpen((open) => !open)}>
-						<Menu size={24} />
-					</button>
-					{menuOpen && (
-						<div className="guest-menu-panel">
-							<button type="button" onClick={() => void returnToAdmin()}>
-								Back to admin
-							</button>
-						</div>
-					)}
-					{error && (
-						<div className="guest-menu-error" role="alert">
-							{error}
-						</div>
-					)}
-				</div>
-			)}
+				)}
+			</div>
 		</div>
 	);
 }
@@ -1027,8 +863,8 @@ function GuestApp({ simulation = false, qris = false }: { simulation?: boolean; 
 createRoot(document.getElementById("root")!).render(
 	kioskMode ? (
 		<KioskApp />
-	) : guestMode || paymentSimulationMode || paymentMode ? (
-		<GuestApp simulation={paymentSimulationMode} qris={paymentMode} />
+	) : guestMode ? (
+		<GuestApp />
 	) : (
 		<App />
 	),

@@ -198,12 +198,6 @@ interface Window {
 		endSession(): Promise<void>;
 		toggleGuest(sameMonitor: boolean): Promise<boolean>;
 		isGuestOpen(): Promise<boolean>;
-		openPaymentSimulation(sameMonitor: boolean): Promise<boolean>;
-		openPayment(sameMonitor: boolean, amount: number): Promise<boolean>;
-		checkPayment(regenerate?: boolean): Promise<QrisPaymentState>;
-		archivePayment(): Promise<string>;
-		isSimulatedPaymentComplete(): Promise<boolean>;
-		simulatePayment(): Promise<void>;
 		returnToAdmin(): Promise<void>;
 		onGuest(callback: (open: boolean) => void): () => void;
 		onState(callback: (state: Partial<CameraState>) => void): () => void;

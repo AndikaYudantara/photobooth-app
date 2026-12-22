@@ -1376,48 +1376,6 @@ button:disabled {
 	background: #a0281e;
 	color: #fff;
 }
-.simulation-screen {
-	position: fixed;
-	inset: 0;
-	display: grid;
-	place-items: center;
-	padding: 24px;
-	background: #252923;
-	color: #fff;
-}
-.simulation-card {
-	width: min(460px, 100%);
-	padding: 32px;
-	background: #fafaf7;
-	color: #252923;
-	text-align: center;
-}
-.simulation-label {
-	color: #a63d32;
-	font-size: 13px;
-	font-weight: 700;
-}
-.simulation-card p {
-	line-height: 1.5;
-}
-.simulation-card button {
-	min-height: 48px;
-	padding: 0 20px;
-	border: 0;
-	background: #d66b50;
-	color: #fff;
-	font-weight: 700;
-}
-.simulation-banner {
-	position: fixed;
-	bottom: 8px;
-	left: 8px;
-	z-index: 8;
-	padding: 8px;
-	background: rgba(0, 0, 0, 0.8);
-	color: #fff;
-	font-size: 12px;
-}
 .live-stage:before {
 	display: none;
 }
