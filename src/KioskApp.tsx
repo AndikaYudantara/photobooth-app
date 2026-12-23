@@ -67,7 +67,7 @@ export function KioskApp() {
       } catch (cause) {
         if (!cancelled) setError(messageOf(cause));
       }
-      if (!cancelled) timer = setTimeout(() => void check(), 10000);
+      if (!cancelled) timer = setTimeout(() => void check(), 5000);
     }
     void check();
     return () => {
