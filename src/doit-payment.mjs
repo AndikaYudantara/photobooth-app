@@ -47,11 +47,11 @@ export function createDoitPayment({
     await fs.rename(temporary, file);
   }
 
-  function keyInfo() {
-    const key = apiKey()?.trim();
+  async function keyInfo() {
+    const key = (await apiKey())?.trim();
     if (!key || !/^pb_(test|live)_/.test(key))
       throw new Error(
-        'Configure DOIT_API_KEY with a Doit sandbox or live key.',
+        'Configure a Doit sandbox or live key in Photobooth settings.',
       );
     return { key, environment: key.startsWith('pb_test_') ? 'test' : 'live' };
   }
@@ -129,7 +129,7 @@ export function createDoitPayment({
     /** @param {number} amount @param {string | null} [orderId] */
     async prepare(amount, orderId = null) {
       return exclusive(async () => {
-        const { environment } = keyInfo();
+        const { environment } = await keyInfo();
         if (!Number.isSafeInteger(amount) || amount < 1)
           throw new Error('Enter a positive whole-rupiah price.');
         if (
@@ -179,7 +179,7 @@ export function createDoitPayment({
     },
     check(regenerate = false) {
       return exclusive(async () => {
-        const { key, environment } = keyInfo();
+        const { key, environment } = await keyInfo();
         const record = await read();
         if (!record || record.environment !== environment)
           throw new Error(
@@ -255,7 +255,7 @@ export function createDoitPayment({
     },
     archive() {
       return exclusive(async () => {
-        const { key, environment } = keyInfo();
+        const { key, environment } = await keyInfo();
         const record = await read();
         if (!record || record.consumed || record.environment !== environment)
           throw new Error(

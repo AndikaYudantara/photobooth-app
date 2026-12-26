@@ -80,8 +80,13 @@ export function finishPhotoboxCapture(session, now, succeeded) {
 
 export function discardPhotoboxReview(session, now) {
   session = advancePhotoboxSession(session, now);
-  if (session.phase !== 'capture' || !session.reviewing)
-    throw new Error('This photo cannot be retaken.');
+  if (
+    (session.phase !== 'capture' && session.phase !== 'delivery') ||
+    !session.reviewing ||
+    session.saving ||
+    session.printing
+  )
+    throw new Error('This photo cannot be cancelled.');
   return { ...session, reviewing: false };
 }
 

@@ -37,7 +37,7 @@ async function fixture(t) {
   const make = () =>
     createDoitPayment({
       file,
-      apiKey: () => 'pb_test_fixture',
+      apiKey: async () => 'pb_test_fixture',
       getState: () => state,
       fetcher,
       startSession: async () => {

@@ -38,6 +38,32 @@ test('only saved final photos count toward the capture limit', () => {
   assert.throws(() => beginPhotoboxCapture(state, 30), /limit/);
 });
 
+test('cancelling a review waits for a new capture and does not use a photo', () => {
+  let state = createPhotoboxSession(settings, 0);
+  state = beginPhotoboxCapture(state, 1);
+  state = finishPhotoboxCapture(state, 2, true);
+  state = discardPhotoboxReview(state, 3);
+  assert.equal(state.reviewing, false);
+  assert.equal(state.capturing, false);
+  assert.equal(state.captures, 0);
+  assert.equal(beginPhotoboxCapture(state, 4).capturing, true);
+  assert.throws(() => discardPhotoboxReview(state, 4), /cannot be cancelled/);
+});
+
+test('a review can be cancelled in delivery but not while saving', () => {
+  let state = createPhotoboxSession(settings, 0);
+  state = beginPhotoboxCapture(state, 1);
+  state = finishPhotoboxCapture(state, 2, true);
+  state = startPhotoboxDelivery(state, 3);
+  const saving = beginPhotoboxSave(state, 4);
+  assert.throws(() => discardPhotoboxReview(saving, 5), /cannot be cancelled/);
+  state = discardPhotoboxReview(state, 5);
+  assert.equal(state.phase, 'delivery');
+  assert.equal(state.reviewing, false);
+  assert.equal(state.captures, 0);
+  assert.throws(() => beginPhotoboxCapture(state, 6), /ended/);
+});
+
 test('a capture already in progress finishes before the full delivery period starts', () => {
   let state = createPhotoboxSession(settings, 0);
   state = beginPhotoboxCapture(state, 419000);

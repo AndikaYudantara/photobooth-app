@@ -41,6 +41,17 @@ body {
 	padding: 8px;
 	border: 1px solid #b5c1b0;
 }
+.kiosk-settings-page .kiosk-same-monitor {
+	flex-direction: row;
+	align-items: center;
+	min-height: 44px;
+}
+.kiosk-settings-page .kiosk-same-monitor input {
+	width: 18px;
+	height: 18px;
+	min-height: 0;
+	padding: 0;
+}
 .kiosk-settings-page button:not(.secondary-button), .kiosk-modal button {
 	min-height: 44px;
 	padding: 8px 18px;
@@ -975,13 +986,25 @@ button:disabled {
 .overlay-timer {
 	grid-column: 3;
 	justify-self: start;
-	margin-left: 22px;
-	padding: 4px 9px;
-	border-radius: 12px;
-	background: rgba(255, 255, 255, 0.25);
+	margin-left: 12px;
+	min-height: 48px;
+	max-width: 100%;
+	padding: 4px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: rgba(0, 0, 0, 0.7);
 	color: #fff;
 	font-size: 13px;
 	font-weight: 700;
+	cursor: pointer;
+}
+.overlay-timer:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+.overlay-timer option {
+	background: #fff;
+	color: #222;
 }
 .overlay-shutter.counting span {
 	border-radius: 6px;
@@ -1203,11 +1226,11 @@ button:disabled {
 	opacity: 0.5;
 	cursor: not-allowed;
 }
-.final-retake {
+.final-cancel {
 	background: rgba(255, 255, 255, 0.18);
 	color: #fff;
 }
-.final-retake:hover:not(:disabled) {
+.final-cancel:hover:not(:disabled) {
 	background: rgba(255, 255, 255, 0.28);
 }
 .final-save {
@@ -2221,6 +2244,63 @@ button:disabled {
 	padding: 10px;
 	background: white;
 	color: #222;
+}
+
+:is(.guest-shell, .kiosk-shell) {
+	--guest-safe-x: max(5vw, calc((100vw - 177.7778vh) / 2 + 5vw));
+	--guest-safe-y: max(8vh, calc((100vh - 56.25vw) / 2 + 8vh));
+}
+.guest-menu {
+	top: var(--guest-safe-y);
+	right: var(--guest-safe-x);
+}
+.live-preview.guest .capture-overlay {
+	padding-bottom: var(--guest-safe-y);
+}
+.live-preview.guest .capture-overlay > .template-button {
+	top: var(--guest-safe-y);
+	left: var(--guest-safe-x);
+	max-width: 20%;
+}
+.live-preview.guest .filter-bar {
+	top: var(--guest-safe-y);
+	max-width: 45%;
+}
+.live-preview.guest .template-picker {
+	padding: calc(var(--guest-safe-y) + 60px) var(--guest-safe-x) var(--guest-safe-y);
+}
+.live-preview.guest .final-preview {
+	padding: var(--guest-safe-y) var(--guest-safe-x);
+}
+.kiosk-admin-button {
+	top: var(--guest-safe-y);
+	right: var(--guest-safe-x);
+}
+.kiosk-center {
+	padding: var(--guest-safe-y) var(--guest-safe-x);
+}
+.kiosk-session-bar {
+	top: var(--guest-safe-y);
+	left: var(--guest-safe-x);
+	right: calc(var(--guest-safe-x) + 90px);
+	max-height: 112px;
+	overflow-y: auto;
+}
+.kiosk-shell .live-preview.guest .capture-overlay > .template-button,
+.kiosk-shell .live-preview.guest .filter-bar {
+	top: calc(var(--guest-safe-y) + 120px);
+}
+.kiosk-shell .live-preview.guest .template-picker {
+	padding-top: calc(var(--guest-safe-y) + 120px);
+}
+.kiosk-gallery {
+	padding: calc(var(--guest-safe-y) + 120px) var(--guest-safe-x) var(--guest-safe-y);
+}
+.kiosk-gallery .gallery-grid {
+	max-height: max(100px, calc(100vh - 2 * var(--guest-safe-y) - 220px));
+}
+.kiosk-gallery .gallery-lightbox {
+	padding: calc(var(--guest-safe-y) + 120px) var(--guest-safe-x) var(--guest-safe-y);
 }
 
 @media (any-pointer: coarse) {

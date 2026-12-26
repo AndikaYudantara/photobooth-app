@@ -10,9 +10,18 @@ export function KioskSettings({ onBack }: { onBack: () => void }) {
   const [pinConfigured, setPinConfigured] = useState(false);
   const [keyEnvironment, setKeyEnvironment] =
     useState<KioskSettings['keyEnvironment']>('missing');
+  const [keySource, setKeySource] =
+    useState<KioskSettings['keySource']>('missing');
+  const [doitKey, setDoitKey] = useState('');
   const [pin, setPin] = useState('');
+  const [sameMonitor, setSameMonitor] = useState(false);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState('');
+
+  function updateKeyStatus(settings: KioskSettings) {
+    setKeyEnvironment(settings.keyEnvironment);
+    setKeySource(settings.keySource);
+  }
 
   async function load() {
     const settings = await window.camera.getKioskSettings();
@@ -21,7 +30,7 @@ export function KioskSettings({ onBack }: { onBack: () => void }) {
       paymentMode: settings.paymentMode,
     });
     setPinConfigured(settings.pinConfigured);
-    setKeyEnvironment(settings.keyEnvironment);
+    updateKeyStatus(settings);
   }
 
   useEffect(() => {
@@ -102,8 +111,56 @@ export function KioskSettings({ onBack }: { onBack: () => void }) {
             : keyEnvironment === 'live'
               ? 'LIVE — real charges'
               : 'not configured'}
+          {keySource === 'saved'
+            ? ' (saved in this app)'
+            : keySource === 'environment'
+              ? ' (environment)'
+              : ''}
           .
         </p>
+        <p>
+          Save a key here to use it in the installed app. It is encrypted for
+          this Windows account.
+        </p>
+        <div className="kiosk-settings-row">
+          <input
+            type="password"
+            autoComplete="new-password"
+            value={doitKey}
+            onChange={(event) => setDoitKey(event.target.value)}
+            aria-label="Doit API key"
+            placeholder="pb_test_... or pb_live_..."
+          />
+          <button
+            type="button"
+            disabled={busy || !doitKey.trim()}
+            onClick={() =>
+              void run(async () => {
+                await window.camera.setDoitKey(doitKey);
+                setDoitKey('');
+                updateKeyStatus(await window.camera.getKioskSettings());
+              }, 'Doit key saved.')
+            }
+          >
+            Save key
+          </button>
+          {keySource === 'saved' && (
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  await window.camera.clearDoitKey();
+                  setDoitKey('');
+                  updateKeyStatus(await window.camera.getKioskSettings());
+                }, 'Saved Doit key removed.')
+              }
+            >
+              Remove saved key
+            </button>
+          )}
+        </div>
       </section>
       <section className="kiosk-settings-section">
         <h2>Admin PIN</h2>
@@ -271,6 +328,15 @@ export function KioskSettings({ onBack }: { onBack: () => void }) {
         </button>
       </section>
       <div className="kiosk-settings-actions">
+        <label className="kiosk-same-monitor">
+          <input
+            type="checkbox"
+            checked={sameMonitor}
+            disabled={busy}
+            onChange={(event) => setSameMonitor(event.target.checked)}
+          />
+          This monitor
+        </label>
         <button
           type="button"
           disabled={busy}
@@ -289,7 +355,8 @@ export function KioskSettings({ onBack }: { onBack: () => void }) {
           onClick={() =>
             void run(async () => {
               await window.camera.saveKioskSettings(draft);
-              await window.camera.startKiosk();
+              await window.camera.startKiosk(sameMonitor);
+              onBack();
             })
           }
         >
