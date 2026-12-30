@@ -26,6 +26,7 @@ import {
   templateToLayout,
   type ResolvedLayout,
 } from './templates';
+import { MIRROR_STORAGE_KEY } from './compose';
 
 const DEVICE_KEY = 'photobooth.videoDevice';
 const VIDEO_RATIO = 16 / 9;
@@ -513,7 +514,9 @@ function CaptureOverlay({
               aria-label="Self-timer"
               value={camera.timerSeconds}
               disabled={
-                controlsLocked || !!busy || (!!kioskSession && kioskSession.phase !== 'capture')
+                controlsLocked ||
+                !!busy ||
+                (!!kioskSession && kioskSession.phase !== 'capture')
               }
               onChange={(event) => void setTimer(Number(event.target.value))}
             >
@@ -548,6 +551,18 @@ export function LivePreview({
   const [status, setStatus] = useState('Looking for video sources...');
   const [refresh, setRefresh] = useState(0);
   const [streamVersion, setStreamVersion] = useState(0);
+  const [mirror, setMirror] = useState(
+    () => localStorage.getItem(MIRROR_STORAGE_KEY) === 'true',
+  );
+
+  useEffect(() => {
+    const follow = (event: StorageEvent) => {
+      if (event.key === MIRROR_STORAGE_KEY)
+        setMirror(event.newValue === 'true');
+    };
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -698,6 +713,19 @@ export function LivePreview({
         >
           <RefreshCw size={16} />
         </button>
+        <label className="mirror-toggle">
+          <input
+            type="checkbox"
+            aria-label="Mirror preview and final photos like a selfie"
+            checked={mirror}
+            onChange={(event) => {
+              const enabled = event.target.checked;
+              setMirror(enabled);
+              localStorage.setItem(MIRROR_STORAGE_KEY, String(enabled));
+            }}
+          />
+          MIRROR LIKE SELFIE
+        </label>
       </div>
       <div className="photo-stage live-stage">
         <video
@@ -706,7 +734,10 @@ export function LivePreview({
           muted
           playsInline
           aria-label="Live video preview"
-          style={{ filter: findFilter(camera?.filterId ?? 'none')?.css }}
+          style={{
+            filter: findFilter(camera?.filterId ?? 'none')?.css,
+            transform: mirror ? 'scaleX(-1)' : undefined,
+          }}
         />
         {status && (
           <div className="live-status" role="status">

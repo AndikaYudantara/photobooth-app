@@ -27,7 +27,7 @@ import { Galleries } from './Galleries';
 import { TemplateEditor } from './TemplateEditor';
 import { CUSTOM_PREFIX, loadTemplates, type Template } from './templates';
 import { LivePreview } from './LivePreview';
-import { composeLayout } from './compose';
+import { composeLayout, MIRROR_STORAGE_KEY } from './compose';
 import { LAYOUTS, TIMER_OPTIONS } from './print-options.mjs';
 import { usePrinters } from './usePrinters';
 import { useDrive } from './useDrive';
@@ -197,7 +197,12 @@ function App() {
 
   // Keep the main process in sync when the active custom template is edited or deleted.
   useEffect(() => {
-    if (guestMode === 'kiosk' || !camera.layoutId.startsWith(CUSTOM_PREFIX) || camera.shots > 0) return;
+    if (
+      guestMode === 'kiosk' ||
+      !camera.layoutId.startsWith(CUSTOM_PREFIX) ||
+      camera.shots > 0
+    )
+      return;
     const active = templates.find(
       (item) => CUSTOM_PREFIX + item.id === camera.layoutId,
     );
@@ -238,7 +243,12 @@ function App() {
       if (!receivedGuestUpdate) setGuestMode(mode);
     });
     const offCompose = window.camera.onCompose((id, payload) => {
-      composeLayout(payload.layoutId, payload.filterId, payload.images)
+      composeLayout(
+        payload.layoutId,
+        payload.filterId,
+        payload.images,
+        localStorage.getItem(MIRROR_STORAGE_KEY) === 'true',
+      )
         .then((data) => window.camera.finishCompose(id, data))
         .catch((error) =>
           window.camera.finishCompose(
@@ -772,7 +782,8 @@ function App() {
               type="button"
               className="secondary-button"
               disabled={
-                kioskRunning || openingPrinterPreferences ||
+                kioskRunning ||
+                openingPrinterPreferences ||
                 !printers.printers.some(
                   (printer) => printer.name === printers.selectedName,
                 )
