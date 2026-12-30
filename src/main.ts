@@ -4,6 +4,7 @@ import {
 	dialog,
 	ipcMain,
 	nativeImage,
+	safeStorage,
 	screen,
 	shell,
 	type BrowserWindowConstructorOptions,
@@ -20,9 +21,10 @@ import started from "electron-squirrel-startup";
 import { downloadPendingImages, pendingImageCount } from "./pending-images.mjs";
 import { captureWithRetry } from "./capture-retry.mjs";
 import { createCaptureNamer, timestampName } from "./capture-names.mjs";
-import { findFilter, findLayout } from "./print-options.mjs";
+import { findFilter, findLayout, TIMER_OPTIONS } from "./print-options.mjs";
 import { createSessionDirectory } from "./session-folder.mjs";
 import { createDoitPayment } from "./doit-payment.mjs";
+import { createDoitKeyStore } from "./doit-key-store.mjs";
 import { createKioskConfig, validatePackages } from "./kiosk-config.mjs";
 import {
 	advancePhotoboxSession, beginPhotoboxCapture, finishPhotoboxCapture,
@@ -447,7 +449,7 @@ async function runSequence() {
 		pendingFinal = data;
 		update({
 			finalPreview: `data:image/jpeg;base64,${data.toString("base64")}`,
-			message: "Final image ready. Choose Save or Retake.",
+			message: "Final image ready. Choose Save or Cancel.",
 		});
 		return state;
 	} catch (error) {
@@ -813,12 +815,13 @@ async function saveFinal() {
 	}
 }
 
-async function retakeFinal() {
+function cancelFinal() {
 	if (savingFinal || printing)
 		throw new Error("A photo is being saved or printed.");
+	if (!pendingFinal) throw new Error("No final image is waiting to be cancelled.");
 	pendingFinal = undefined;
-	update({ finalPreview: "", message: "Retaking photo..." });
-	return runSequence();
+	update({ finalPreview: "", message: "Final photo cancelled." });
+	return state;
 }
 
 async function startSession(name: unknown) {
@@ -1075,9 +1078,14 @@ function loadRenderer(target: BrowserWindow, hash?: string) {
 		);
 }
 
+function guestMode(): "guest" | "kiosk" | null {
+	if (!guestWindow || guestWindow.isDestroyed()) return null;
+	return kioskRunning ? "kiosk" : "guest";
+}
+
 function notifyGuest() {
 	if (window && !window.isDestroyed())
-		window.webContents.send("guest:state", !!guestWindow);
+		window.webContents.send("guest:state", guestMode());
 }
 
 function toggleGuestWindow(sameMonitor = false) {
@@ -1144,9 +1152,15 @@ else {
 			: path.join(app.getAppPath(), ".env");
 		if (existsSync(envFile)) process.loadEnvFile(envFile);
 		kioskConfig = createKioskConfig(path.join(app.getPath("userData"), "kiosk-settings.json"));
+		const doitKeyStore = createDoitKeyStore(
+			path.join(app.getPath("userData"), "doit-key.bin"),
+			safeStorage,
+			() => process.env.DOIT_API_KEY,
+		);
+		let doitKeyChanging = false;
 		kioskPayment = createDoitPayment({
 			file: path.join(app.getPath("userData"), "kiosk-payment.json"),
-			apiKey: () => process.env.DOIT_API_KEY,
+			apiKey: async () => (await doitKeyStore.get()).key,
 			getState: () => state,
 			startSession: beginKioskSession,
 			canStart: () => kioskRunning && !!guestWindow && !guestWindow.isDestroyed(),
@@ -1155,11 +1169,15 @@ else {
 			if (!window || window.isDestroyed() || event.sender !== window.webContents)
 				throw new Error("This action is only available to the operator.");
 		};
+		const requireStudioAvailable = () => {
+			if (kioskRunning || kioskBusy)
+				throw new Error("Stop photobooth mode before changing studio controls.");
+		};
 		ipcMain.handle("kiosk:settings", async (event) => {
 			requireAdmin(event);
 			const settings = await kioskConfig.get();
-			const key = process.env.DOIT_API_KEY?.trim() ?? "";
-			return { ...settings, keyEnvironment: key.startsWith("pb_test_") ? "test" : key.startsWith("pb_live_") ? "live" : "missing" };
+			const { key, source } = await doitKeyStore.get();
+			return { ...settings, keySource: source, keyEnvironment: key.startsWith("pb_test_") ? "test" : key.startsWith("pb_live_") ? "live" : "missing" };
 		});
 		ipcMain.handle("kiosk:save-settings", async (event, settings: unknown) => {
 			requireAdmin(event);
@@ -1170,6 +1188,26 @@ else {
 			requireAdmin(event);
 			if (kioskRunning) throw new Error("Stop photobooth mode before changing the PIN.");
 			await kioskConfig.setPin(pin);
+		});
+		ipcMain.handle("kiosk:set-doit-key", async (event, key: unknown) => {
+			requireAdmin(event);
+			if (kioskRunning || kioskBusy || doitKeyChanging) throw new Error("Stop photobooth mode before changing the Doit key.");
+			doitKeyChanging = true;
+			try {
+				await doitKeyStore.save(key);
+			} finally {
+				doitKeyChanging = false;
+			}
+		});
+		ipcMain.handle("kiosk:clear-doit-key", async (event) => {
+			requireAdmin(event);
+			if (kioskRunning || kioskBusy || doitKeyChanging) throw new Error("Stop photobooth mode before changing the Doit key.");
+			doitKeyChanging = true;
+			try {
+				await doitKeyStore.clear();
+			} finally {
+				doitKeyChanging = false;
+			}
 		});
 		ipcMain.handle("kiosk:resolve-payment", async (event) => {
 			requireAdmin(event);
@@ -1183,9 +1221,9 @@ else {
 			}
 			await fs.unlink(kioskOrderPath());
 		});
-		ipcMain.handle("kiosk:start", async (event) => {
+		ipcMain.handle("kiosk:start", async (event, sameMonitor: unknown) => {
 			requireAdmin(event);
-			if (kioskBusy) throw new Error("Photobooth mode is already starting.");
+			if (kioskBusy || doitKeyChanging) throw new Error("Photobooth mode is already starting or the Doit key is being changed.");
 			if (guestWindow && !guestWindow.isDestroyed()) throw new Error("Close the guest display first.");
 			if (state.sessionName || busy || sequence || pendingFinal || printing || savingFinal || startingSession)
 				throw new Error("End the current session and finish camera operations first.");
@@ -1200,8 +1238,8 @@ else {
 				if (settings.paymentMode === "qris") {
 					if (state.service !== "ready" || !state.connected)
 						throw new Error("Connect the Sony camera before starting real QRIS mode.");
-					if (!/^pb_(test|live)_/.test(process.env.DOIT_API_KEY?.trim() ?? ""))
-						throw new Error("Configure DOIT_API_KEY before starting real QRIS mode.");
+					if (!/^pb_(test|live)_/.test((await doitKeyStore.get()).key))
+						throw new Error("Configure a Doit key in Photobooth settings before starting QRIS mode.");
 				}
 				if (settings.packages.some((item: PhotoboothPackage) => item.printLimit > 0) || (pending?.package.printLimit ?? 0) > 0) {
 					const current = await refreshPrinters();
@@ -1210,7 +1248,11 @@ else {
 						throw new Error("Select an available printer before starting packages with prints.");
 				}
 				if (!window || window.isDestroyed()) throw new Error("The admin window is not available.");
-				const bounds = screen.getDisplayMatching(window.getBounds()).bounds;
+				const mainDisplay = screen.getDisplayMatching(window.getBounds());
+				const targetDisplay = sameMonitor === true
+					? mainDisplay
+					: screen.getAllDisplays().find((display) => display.id !== mainDisplay.id) ?? mainDisplay;
+				const bounds = targetDisplay.bounds;
 				kioskPackages = settings.packages;
 				kioskMode = settings.paymentMode;
 				kioskOrder = pending;
@@ -1219,7 +1261,7 @@ else {
 				kioskError = "";
 				kioskClosing = false;
 				guestWindow = new BrowserWindow({
-					...bounds, kiosk: true, fullscreen: true, frame: false,
+					...bounds, fullscreen: true, frame: false,
 					backgroundColor: "#000000", autoHideMenuBar: true,
 					webPreferences: {
 						preload: path.join(__dirname, "preload.cjs"),
@@ -1234,7 +1276,6 @@ else {
 					if (kioskTimer) clearInterval(kioskTimer);
 					notifyGuest();
 				});
-				window.hide();
 				loadRenderer(guestWindow, "kiosk");
 				startKioskTimer();
 				notifyGuest();
@@ -1318,12 +1359,14 @@ else {
 				throw new Error("The admin window is not available.");
 			kioskClosing = true;
 			guestWindow.close();
+			if (window.isMinimized()) window.restore();
 			window.show();
 			window.focus();
 		});
 		ipcMain.handle("drive:state", () => driveState());
 		ipcMain.handle("drive:connect", async (event) => {
 			requireAdmin(event);
+			requireStudioAvailable();
 			if (!drive || !window) throw new Error(driveError || "Drive sync is not available.");
 			const selected = await dialog.showOpenDialog(window, {
 				title: "Select Google OAuth Desktop app credentials",
@@ -1331,6 +1374,7 @@ else {
 				filters: [{ name: "Google OAuth credentials", extensions: ["json"] }],
 			});
 			if (selected.canceled) return;
+			requireStudioAvailable();
 			await drive.connect(selected.filePaths[0]);
 		});
 		ipcMain.handle("drive:retry", (event) => {
@@ -1354,10 +1398,14 @@ else {
 		}));
 		ipcMain.handle("session:start", (event, name: unknown) => {
 			requireAdmin(event);
+			if (kioskRunning || kioskBusy)
+				throw new Error("Stop photobooth mode before starting a studio session.");
 			return startSession(name);
 		});
 		ipcMain.handle("session:end", (event) => {
 			requireAdmin(event);
+			if (kioskRunning || kioskBusy)
+				throw new Error("Stop photobooth mode before ending a studio session.");
 			return endSession();
 		});
 		ipcMain.handle("camera:command", (event, action: string) => {
@@ -1378,6 +1426,8 @@ else {
 				if (requireKioskSession().phase !== "capture")
 					throw new Error("Capture time has ended.");
 				if (action === "capture") return kioskCapture(runSequence);
+			} else if (kioskRunning || kioskBusy) {
+				throw new Error("Use the photobooth display for camera operations while photobooth mode is running.");
 			}
 			return action === "capture"
 				? runSequence()
@@ -1386,15 +1436,23 @@ else {
 					);
 		});
 		ipcMain.handle("camera:timer", (event, seconds: unknown) => {
-			requireAdmin(event);
-			if (![0, 3, 5, 10].includes(seconds as number))
+			if (kioskGuest(event)) {
+				if (requireKioskSession().phase !== "capture")
+					throw new Error("Capture time has ended.");
+			} else {
+				requireStudioAvailable();
+				if (!guestWindow || event.sender !== guestWindow.webContents)
+					requireAdmin(event);
+			}
+			if (typeof seconds !== "number" || !TIMER_OPTIONS.includes(seconds))
 				throw new Error("Unsupported timer value.");
 			if (sequence) throw new Error("A photo sequence is in progress.");
-			update({ timerSeconds: seconds as number });
+			update({ timerSeconds: seconds });
 		});
 		ipcMain.handle("camera:layout", (event, id: unknown, count: unknown) => {
 			if (kioskGuest(event) && requireKioskSession().phase !== "capture")
 				throw new Error("Capture time has ended.");
+			if (!kioskGuest(event)) requireStudioAvailable();
 			if (sequence) throw new Error("A photo sequence is in progress.");
 			if (typeof id === "string" && id.startsWith("custom:")) {
 				if (!Number.isInteger(count) || (count as number) < 1 || (count as number) > 12)
@@ -1406,6 +1464,7 @@ else {
 		ipcMain.handle("camera:filter", (event, id: unknown) => {
 			if (kioskGuest(event) && requireKioskSession().phase !== "capture")
 				throw new Error("Capture time has ended.");
+			if (!kioskGuest(event)) requireStudioAvailable();
 			if (!findFilter(id as string)) throw new Error("Unknown filter.");
 			update({ filterId: id as string });
 		});
@@ -1423,10 +1482,12 @@ else {
 		ipcMain.handle("camera:save-final", (event) => {
 			if (printing) throw new Error("A print job is already in progress.");
 			if (kioskGuest(event)) return kioskSave();
+			if (kioskRunning || kioskBusy)
+				throw new Error("Use the photobooth display to save this photo.");
 			return saveFinal();
 		});
-		ipcMain.handle("camera:save-and-print", (event) => {
-			if (kioskGuest(event)) throw new Error("Print photos during the delivery phase.");
+		ipcMain.handle("camera:save-and-print", () => {
+			if (kioskRunning || kioskBusy) throw new Error("Print photos during the photobooth delivery phase.");
 			return withPrinter(async (name) => {
 				if (!pendingFinal)
 					throw new Error("No final image is waiting to be saved.");
@@ -1446,22 +1507,28 @@ else {
 				}
 			});
 		});
-		ipcMain.handle("camera:retake-final", (event) => {
+		ipcMain.handle("camera:cancel-final", (event) => {
 			if (kioskGuest(event)) {
-				kioskSession = discardPhotoboxReview(requireKioskSession(), Date.now());
-				return kioskCapture(retakeFinal);
+				const nextSession = discardPhotoboxReview(requireKioskSession(), Date.now());
+				const result = cancelFinal();
+				kioskSession = nextSession;
+				notifyKiosk();
+				return result;
 			}
-			return retakeFinal();
+			if (kioskRunning || kioskBusy)
+				throw new Error("Use the photobooth display to cancel this photo.");
+			return cancelFinal();
 		});
 		ipcMain.handle("printer:refresh", (event) => { requireAdmin(event); return refreshPrinters(); });
 		ipcMain.handle("printer:select", (event, name: unknown) => {
-			requireAdmin(event); return selectPrinter(name);
+			requireAdmin(event); requireStudioAvailable(); return selectPrinter(name);
 		});
 		ipcMain.handle("printer:safe-margin", (event, value: unknown) => {
-			requireAdmin(event); return setPrintSafeMargin(value);
+			requireAdmin(event); requireStudioAvailable(); return setPrintSafeMargin(value);
 		});
 		ipcMain.handle("printer:preferences", async (event) => {
 			requireAdmin(event);
+			requireStudioAvailable();
 			const current = await refreshPrinters();
 			await openPrinterPreferences(
 				current.printers,
@@ -1475,10 +1542,16 @@ else {
 			"camera:property",
 			(event, code: unknown, valueHex: unknown) => {
 				requireAdmin(event);
+				requireStudioAvailable();
 				return setCameraProperty(code, valueHex);
 			},
 		);
-		ipcMain.handle("camera:restart", (event) => { requireAdmin(event); return startService(); });
+		ipcMain.handle("camera:restart", (event) => {
+			requireAdmin(event);
+			if (kioskRunning || kioskBusy)
+				throw new Error("Stop photobooth mode before restarting the camera service.");
+			return startService();
+		});
 		ipcMain.handle("camera:open-folder", async (event) => {
 			requireAdmin(event);
 			await fs.mkdir(state.directory || captureDir(), { recursive: true });
@@ -1555,6 +1628,7 @@ else {
 			shell.showItemInFolder(filePath);
 		});
 		ipcMain.handle("gallery:print", (event, filePath: unknown) => {
+			if (!kioskGuest(event)) requireStudioAvailable();
 			const print = () => withPrinter(async (name) => {
 				if (
 					typeof filePath !== "string" ||
@@ -1571,9 +1645,13 @@ else {
 		});
 		ipcMain.handle("guest:toggle", (event, sameMonitor: unknown) => {
 			requireAdmin(event);
-			return toggleGuestWindow(sameMonitor === true);
+			if (kioskRunning || kioskBusy)
+				throw new Error("Stop photobooth mode before opening a guest display.");
+			const open = toggleGuestWindow(sameMonitor === true);
+			notifyGuest();
+			return open;
 		});
-		ipcMain.handle("guest:is-open", () => !!guestWindow);
+		ipcMain.handle("guest:mode", () => guestMode());
 		ipcMain.handle("guest:return-to-admin", (event) => {
 			if (
 				!guestWindow ||
@@ -1591,6 +1669,12 @@ else {
 			window.focus();
 		});
 		createWindow();
+		window?.on("close", (event) => {
+			if (kioskRunning && !quitting) {
+				event.preventDefault();
+				dialog.showErrorBox("Photobooth is running", "Enter the admin PIN on the photobooth display to stop it before closing the studio.");
+			}
+		});
 		const driveDataDir = app.getPath("userData");
 		drive = new DriveSync(captureDir(), driveDataDir, new DriveAuth(path.join(driveDataDir, "drive-credentials")), notifyDrive);
 		void drive.initialize().then(notifyDrive).catch((error: unknown) => {
@@ -1610,6 +1694,7 @@ else {
 		if (quitting) return;
 		event.preventDefault();
 		quitting = true;
+		kioskClosing = true;
 		drive?.stop();
 		void shutdown().finally(() => app.quit());
 	});

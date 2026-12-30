@@ -112,6 +112,7 @@ interface KioskSettings {
 	paymentMode: "simulation" | "qris";
 	pinConfigured: boolean;
 	keyEnvironment: "test" | "live" | "missing";
+	keySource: "saved" | "environment" | "missing";
 }
 
 interface KioskSession {
@@ -142,7 +143,9 @@ interface Window {
 		getKioskSettings(): Promise<KioskSettings>;
 		saveKioskSettings(settings: Pick<KioskSettings, "packages" | "paymentMode">): Promise<void>;
 		setKioskPin(pin: string): Promise<void>;
-		startKiosk(): Promise<void>;
+		setDoitKey(key: string): Promise<void>;
+		clearDoitKey(): Promise<void>;
+		startKiosk(sameMonitor: boolean): Promise<void>;
 		resolveKioskPayment(): Promise<void>;
 		getKioskState(): Promise<KioskState>;
 		selectKioskPackage(id: string): Promise<void>;
@@ -182,7 +185,7 @@ interface Window {
 		finishCompose(id: number, data?: Uint8Array, error?: string): Promise<void>;
 		saveFinal(): Promise<CameraState>;
 		saveAndPrint(): Promise<void>;
-		retakeFinal(): Promise<CameraState>;
+		cancelFinal(): Promise<CameraState>;
 		getPrinters(): Promise<PrinterState>;
 		refreshPrinters(): Promise<PrinterState>;
 		selectPrinter(name: string): Promise<PrinterState>;
@@ -197,9 +200,9 @@ interface Window {
 		onPrinters(callback: (state: PrinterState) => void): () => void;
 		endSession(): Promise<void>;
 		toggleGuest(sameMonitor: boolean): Promise<boolean>;
-		isGuestOpen(): Promise<boolean>;
+		getGuestMode(): Promise<"guest" | "kiosk" | null>;
 		returnToAdmin(): Promise<void>;
-		onGuest(callback: (open: boolean) => void): () => void;
+		onGuest(callback: (mode: "guest" | "kiosk" | null) => void): () => void;
 		onState(callback: (state: Partial<CameraState>) => void): () => void;
 	};
 }
