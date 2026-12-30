@@ -1161,6 +1161,7 @@ else {
 		kioskPayment = createDoitPayment({
 			file: path.join(app.getPath("userData"), "kiosk-payment.json"),
 			apiKey: async () => (await doitKeyStore.get()).key,
+			boothUrl: process.env.BOOTH_API_URL,
 			getState: () => state,
 			startSession: beginKioskSession,
 			canStart: () => kioskRunning && !!guestWindow && !guestWindow.isDestroyed(),
@@ -1177,7 +1178,7 @@ else {
 			requireAdmin(event);
 			const settings = await kioskConfig.get();
 			const { key, source } = await doitKeyStore.get();
-			return { ...settings, keySource: source, keyEnvironment: key.startsWith("pb_test_") ? "test" : key.startsWith("pb_live_") ? "live" : "missing" };
+			return { ...settings, keySource: source, keyEnvironment: /^(pb|booth)_test_/.test(key) ? "test" : /^(pb|booth)_live_/.test(key) ? "live" : "missing" };
 		});
 		ipcMain.handle("kiosk:save-settings", async (event, settings: unknown) => {
 			requireAdmin(event);
@@ -1238,8 +1239,8 @@ else {
 				if (settings.paymentMode === "qris") {
 					if (state.service !== "ready" || !state.connected)
 						throw new Error("Connect the Sony camera before starting real QRIS mode.");
-					if (!/^pb_(test|live)_/.test((await doitKeyStore.get()).key))
-						throw new Error("Configure a Doit key in Photobooth settings before starting QRIS mode.");
+					if (!/^(pb|booth)_(test|live)_/.test((await doitKeyStore.get()).key))
+						throw new Error("Configure a booth token or Doit key in Photobooth settings before starting QRIS mode.");
 				}
 				if (settings.packages.some((item: PhotoboothPackage) => item.printLimit > 0) || (pending?.package.printLimit ?? 0) > 0) {
 					const current = await refreshPrinters();

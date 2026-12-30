@@ -4,7 +4,7 @@ import path from 'node:path';
 function validKey(key) {
   return (
     typeof key === 'string' &&
-    /^pb_(test|live)_\S+$/.test(key) &&
+    /^(pb|booth)_(test|live)_\S+$/.test(key) &&
     key.length <= 512
   );
 }
@@ -42,7 +42,7 @@ export function createDoitKeyStore(file, encryption, environmentKey) {
       const key = typeof value === 'string' ? value.trim() : '';
       if (!validKey(key))
         throw new Error(
-          'Enter a valid Doit key beginning with pb_test_ or pb_live_.',
+          'Enter a booth token (booth_test_ / booth_live_) or a valid Doit key (pb_test_ / pb_live_).',
         );
       if (!encryption.isEncryptionAvailable())
         throw new Error(

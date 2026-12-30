@@ -2,6 +2,37 @@ import { useEffect, useState } from 'react';
 
 type SettingsDraft = Pick<KioskSettings, 'packages' | 'paymentMode'>;
 
+// 100 saved photos is the maximum and is shown to guests as "all digital".
+const STANDARD_PACKAGES: PhotoboothPackage[] = [
+  {
+    id: 'basic',
+    name: 'Basic',
+    price: 10000,
+    captureLimit: 3,
+    printLimit: 0,
+    captureSeconds: 180,
+    deliverySeconds: 120,
+  },
+  {
+    id: 'pro',
+    name: 'Pro',
+    price: 20000,
+    captureLimit: 5,
+    printLimit: 1,
+    captureSeconds: 300,
+    deliverySeconds: 180,
+  },
+  {
+    id: 'pro-max',
+    name: 'Pro Max',
+    price: 30000,
+    captureLimit: 100,
+    printLimit: 3,
+    captureSeconds: 360,
+    deliverySeconds: 240,
+  },
+];
+
 export function KioskSettings({ onBack }: { onBack: () => void }) {
   const [draft, setDraft] = useState<SettingsDraft>({
     packages: [],
@@ -105,7 +136,7 @@ export function KioskSettings({ onBack }: { onBack: () => void }) {
           </select>
         </label>
         <p>
-          Doit key:{' '}
+          Payment key:{' '}
           {keyEnvironment === 'test'
             ? 'sandbox'
             : keyEnvironment === 'live'
@@ -128,8 +159,8 @@ export function KioskSettings({ onBack }: { onBack: () => void }) {
             autoComplete="new-password"
             value={doitKey}
             onChange={(event) => setDoitKey(event.target.value)}
-            aria-label="Doit API key"
-            placeholder="pb_test_... or pb_live_..."
+            aria-label="Booth token or Doit API key"
+            placeholder="booth_test_... (or pb_test_...)"
           />
           <button
             type="button"
@@ -325,6 +356,23 @@ export function KioskSettings({ onBack }: { onBack: () => void }) {
           }
         >
           Add package
+        </button>
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={busy}
+          onClick={() => {
+            if (
+              !draft.packages.length ||
+              confirm('Replace the packages with Basic, Pro, and Pro Max?')
+            )
+              setDraft((current) => ({
+                ...current,
+                packages: STANDARD_PACKAGES,
+              }));
+          }}
+        >
+          Use standard packages
         </button>
       </section>
       <div className="kiosk-settings-actions">

@@ -65,6 +65,50 @@ async function fixture(t) {
   };
 }
 
+test('booth token routes every request through the backend without a Doit key', async (t) => {
+  const f = await fixture(t);
+  const payment = createDoitPayment({
+    file: f.file,
+    apiKey: async () => 'booth_test_fixture',
+    boothUrl: 'https://booth.example/api/booth.php',
+    getState: () => f.state,
+    startSession: async () => {},
+    fetcher: async (url, options) => {
+      f.calls.push({ url, options });
+      const record = JSON.parse(await readFile(f.file, 'utf8'));
+      return {
+        ok: true,
+        json: async () => ({
+          id: 'pay_test',
+          reference: record.reference,
+          amount: record.amount,
+          total_amount: record.amount,
+          status: 'pending',
+          rail: 'qris',
+          qr_content: 'qr-data',
+          refunded_amount: 0,
+        }),
+      };
+    },
+  });
+  await payment.prepare(10000);
+  assert.equal((await payment.check()).environment, 'test');
+  await payment.check();
+  await payment.check(true);
+  assert.deepEqual(
+    f.calls.map((call) => call.url),
+    [
+      'https://booth.example/api/booth.php',
+      'https://booth.example/api/booth.php?id=pay_test',
+      'https://booth.example/api/booth.php?id=pay_test&action=regenerate-qr',
+    ],
+  );
+  for (const { options } of f.calls) {
+    assert.equal(options.headers['X-Booth-Token'], 'booth_test_fixture');
+    assert.equal(options.headers.Authorization, undefined);
+  }
+});
+
 test('pending checkout survives restart and only verified payment starts one session', async (t) => {
   const f = await fixture(t);
   let payment = f.make();

@@ -9,6 +9,7 @@ export function createDoitPayment({
   startSession,
   canStart = () => true,
   fetcher = fetch,
+  boothUrl = 'https://lokadewata.com/api/booth.php',
 }) {
   let inFlight;
   let active = false;
@@ -49,26 +50,38 @@ export function createDoitPayment({
 
   async function keyInfo() {
     const key = (await apiKey())?.trim();
-    if (!key || !/^pb_(test|live)_/.test(key))
+    const match = /^(?:pb|booth)_(test|live)_/.exec(key ?? '');
+    if (!match)
       throw new Error(
-        'Configure a Doit sandbox or live key in Photobooth settings.',
+        'Configure a booth token or Doit key in Photobooth settings.',
       );
-    return { key, environment: key.startsWith('pb_test_') ? 'test' : 'live' };
+    return { key, environment: match[1] };
+  }
+
+  // A booth token goes through our backend; a Doit key calls Doit directly.
+  function target(key, endpoint) {
+    if (!key.startsWith('booth_'))
+      return {
+        url: `https://pay.doit.id/v1/payments${endpoint}`,
+        auth: { Authorization: `Bearer ${key}` },
+      };
+    const [, id, action] = endpoint.split('/');
+    const query = id ? `?id=${id}${action ? `&action=${action}` : ''}` : '';
+    return { url: `${boothUrl}${query}`, auth: { 'X-Booth-Token': key } };
   }
 
   async function request(key, endpoint, options = {}) {
-    const response = await fetcher(
-      `https://pay.doit.id/v1/payments${endpoint}`,
-      {
-        ...options,
-        headers: {
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-          ...options.headers,
-        },
-        signal: AbortSignal.timeout(15000),
+    const { url, auth } = target(key, endpoint);
+    const response = await fetcher(url, {
+      ...options,
+      headers: {
+        ...auth,
+        'Content-Type': 'application/json',
+        ...options.headers,
       },
-    );
+      // The backend itself waits on Doit, so allow it more time.
+      signal: AbortSignal.timeout(key.startsWith('booth_') ? 45000 : 15000),
+    });
     if (!response.ok)
       throw new Error(
         `Doit payment request failed (HTTP ${response.status}). Please contact the operator.`,

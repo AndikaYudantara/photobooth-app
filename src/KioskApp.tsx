@@ -145,8 +145,10 @@ export function KioskApp() {
                   Rp{item.price.toLocaleString('id-ID')}
                 </span>
                 <span>
-                  {item.captureLimit} saved photo
-                  {item.captureLimit === 1 ? '' : 's'} · {item.printLimit} print
+                  {item.captureLimit === 100
+                    ? 'All digital photos'
+                    : `${item.captureLimit} saved photo${item.captureLimit === 1 ? '' : 's'}`}{' '}
+                  · {item.printLimit} print
                   {item.printLimit === 1 ? '' : 's'}
                 </span>
                 <span>
